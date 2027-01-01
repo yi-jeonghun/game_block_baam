@@ -22,6 +22,7 @@ export const DIFFICULTY_TIERS: readonly DifficultyTier[] = [
 ];
 
 export const MAX_ACTIVE_ITEMS = 2;
+export const BOMB_RADIUS = 2; // 5 × 5, clipped to the board edges
 export const ITEM_WEIGHTS = { bomb: 35, gravity: 25, lightning: 15, keep: 15, rotate: 10 } as const;
 
 // Every original shape is retained, with its original orientation.
