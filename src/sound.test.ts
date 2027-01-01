@@ -17,6 +17,7 @@ class FakeAudioContext {
   createBufferSource=vi.fn(()=>({...node(),buffer:null}));
   createBiquadFilter=vi.fn(()=>({...node(),frequency:param(),Q:param(),type:'lowpass'}));
   resume=vi.fn(async()=>{this.state='running';});
+  suspend=vi.fn(async()=>{this.state='suspended';});
   constructor(){created++;FakeAudioContext.last=this;}
 }
 beforeEach(()=>{
@@ -25,6 +26,7 @@ beforeEach(()=>{
   vi.stubGlobal('localStorage',{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)});
   vi.stubGlobal('window',{AudioContext:FakeAudioContext});
   vi.stubGlobal('document',{hidden:false});
+  vi.stubGlobal('navigator',{userAgent:'Chromium desktop',maxTouchPoints:0});
 });
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -65,6 +67,50 @@ describe('sound effects',()=>{
     expect(s.isEnabled).toBe(true);
     s.play('place');
     expect(ctx.createOscillator).toHaveBeenCalled();
+  });
+  it('queues a touchstart effect and flushes it only once after a gesture unlocks audio',async()=>{
+    const s=new SoundEffects();
+    s.play('place');
+    expect(created).toBe(0);
+    s.unlock();
+    await Promise.resolve();
+    const ctx=FakeAudioContext.last;
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
+    s.unlock();
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(2);
+    expect(s.isReady).toBe(true);
+  });
+  it('retries an interrupted context on a later gesture',async()=>{
+    const s=new SoundEffects();s.unlock();await Promise.resolve();
+    const ctx=FakeAudioContext.last;
+    ctx.state='interrupted';
+    s.play('select');
+    expect(ctx.createOscillator).not.toHaveBeenCalled();
+    s.unlock();await Promise.resolve();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(ctx.createOscillator).toHaveBeenCalledOnce();
+  });
+  it('does not replay stale or muted queued sounds',async()=>{
+    vi.useFakeTimers();
+    try {
+      const s=new SoundEffects();
+      s.play('bomb');vi.advanceTimersByTime(800);s.unlock();await Promise.resolve();
+      const ctx=FakeAudioContext.last;
+      expect(ctx.createOscillator).not.toHaveBeenCalled();
+      ctx.state='interrupted';s.play('select');s.setEnabled(false);s.setEnabled(true);
+      await Promise.resolve();
+      expect(ctx.createOscillator).not.toHaveBeenCalled();
+    } finally {vi.useRealTimers();}
+  });
+  it('uses an iPhone media session only while enabled and releases it when paused',async()=>{
+    const session={type:'auto'};
+    vi.stubGlobal('navigator',{userAgent:'iPhone',maxTouchPoints:5,audioSession:session});
+    const s=new SoundEffects();s.unlock();await Promise.resolve();
+    expect(session.type).toBe('playback');
+    s.pause();expect(session.type).toBe('auto');
+    s.unlock();await Promise.resolve();
+    expect(session.type).toBe('playback');
+    s.setEnabled(false);expect(session.type).toBe('auto');
   });
   it('falls back silently when Web Audio is unavailable',()=>{
     vi.stubGlobal('window',{});
