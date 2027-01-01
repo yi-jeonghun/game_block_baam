@@ -118,7 +118,7 @@ class Puzzle extends Phaser.Scene{
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>this.wake()).observe($('game'));
     this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
-    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it. Completed lines glow while you drag a piece into place.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
+    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it. Completed lines glow while you drag a piece into place.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area; LIGHTNING clears the entire row and column through its symbol. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
     for(const [type,button] of [['keep',keepButton],['rotate',rotateButton]] as const){
       button.addEventListener('pointerdown',e=>this.powerDown(type,button,e));
       button.addEventListener('pointermove',e=>this.powerMove(type,e));
@@ -286,15 +286,16 @@ class Puzzle extends Phaser.Scene{
     const before=this.displayBoard??engine.board;
     this.displayBoard=e.board;this.paint();
     if(e.type==='bomb'){announce('BOMB BAAM!');this.blast(e,before,next);return;}
+    if(e.type==='lightning'){announce('LIGHTNING BAAM!');this.lightning(e,before,next);return;}
     if(e.type==='keep'||e.type==='rotate'){
       announce(e.type==='keep'?'KEEP UNLOCKED!':'ROTATE UNLOCKED!');
       const label=this.track(this.add.text(BX+(e.at.x+.5)*C,BY+(e.at.y+.5)*C,e.type.toUpperCase()+' +1',{fontFamily:'Arial',fontSize:'22px',fontStyle:'bold',color:'#ffdf85',stroke:'#13263c',strokeThickness:5}).setOrigin(.5).setDepth(6));
       this.tweens.add({targets:label,y:label.y-24,alpha:0,duration:360,onComplete:()=>this.dispose(label)});
       this.time.delayedCall(380,next);return;
     }
-    announce(e.type==='line'?'BAAM!  +'+result.gained:e.type.toUpperCase()+' BAAM!');
+    announce('BAAM!  +'+result.gained);
     for(const c of e.cells){
-      const flash=this.track(this.add.rectangle(BX+(c.x+.5)*C,BY+(c.y+.5)*C,C-5,C-5,e.type==='line'?0xb9faff:0xffd57f,.9).setDepth(4));
+      const flash=this.track(this.add.rectangle(BX+(c.x+.5)*C,BY+(c.y+.5)*C,C-5,C-5,0xb9faff,.9).setDepth(4));
       this.tweens.add({targets:flash,alpha:0,scale:1.15,duration:190,onComplete:()=>this.dispose(flash)});
     }
     this.time.delayedCall(220,next);
@@ -308,20 +309,57 @@ class Puzzle extends Phaser.Scene{
       const ring=this.track(this.add.circle(x,y,26+i*12,0xffbe48,0).setStrokeStyle(3-i,0xffce77,.9).setDepth(5));
       this.tweens.add({targets:ring,scale:5-i,alpha:0,delay:i*55,duration:360,ease:'Cubic.easeOut',onComplete:()=>this.dispose(ring)});
     }
+    this.shatter(e,before,x,y,reduced);
+    if(!reduced)this.cameras.main.shake(210,.011);
+    this.time.delayedCall(560,next);
+  }
+  private lightning(e:Effect,before:Board,next:()=>void){
+    const x=BX+(e.at.x+.5)*C,y=BY+(e.at.y+.5)*C;
+    const reduced=this.reduceMotion;
+    // Each arm starts at the item, so the two bolts meet at exactly the
+    // same cell. Draw all arms even when an earlier line clear emptied one.
+    const arms:Point[][]=[];
+    for(const end of [{x:BX,y},{x:BX+8*C,y},{x,y:BY},{x,y:BY+8*C}]){
+      const points:Point[]=[{x,y}];
+      const dx=end.x-x,dy=end.y-y,length=Math.hypot(dx,dy);
+      const steps=Math.max(1,Math.ceil(length/18));
+      for(let i=1;i<steps;i++){
+        const jag=(i%2===0?-1:1)*(4+Math.random()*6);
+        points.push({x:x+dx*i/steps-dy/length*jag,y:y+dy*i/steps+dx/length*jag});
+      }
+      points.push(end);arms.push(points);
+    }
+    const bolt=this.track(this.add.graphics().setDepth(5));
+    for(const [width,color,alpha] of [[18,0x30aaff,.18],[9,0x65ceff,.65],[4,0xc4f5ff,.95],[2,0xffffff,1]]){
+      bolt.lineStyle(width,color,alpha);
+      for(const points of arms){
+        bolt.beginPath();bolt.moveTo(points[0].x,points[0].y);
+        for(const p of points.slice(1))bolt.lineTo(p.x,p.y);
+        bolt.strokePath();
+      }
+    }
+    // A local burst, not a full-screen strobe. All effects are finite;
+    // the regular demand-driven render loop can sleep after they finish.
+    const spark=this.track(this.add.circle(x,y,15,0xe9fbff,.96).setDepth(6));
+    this.tweens.add({targets:spark,scale:reduced?1.2:2.8,alpha:0,duration:190,ease:'Quad.easeOut',onComplete:()=>this.dispose(spark)});
+    this.tweens.add({targets:bolt,alpha:0,duration:reduced?220:330,ease:'Quad.easeIn',onComplete:()=>this.dispose(bolt)});
+    this.shatter(e,before,x,y,reduced,0x97eaff);
+    if(!reduced)this.cameras.main.shake(100,.004);
+    this.time.delayedCall(560,next);
+  }
+  private shatter(e:Effect,before:Board,x:number,y:number,reduced:boolean,edge=0xffffff){
     for(const c of e.cells){
       const cx=BX+(c.x+.5)*C,cy=BY+(c.y+.5)*C,color=palette[before[c.y][c.x]?.color??0];
       const base=Math.atan2(cy-y,cx-x);
       for(let i=0;i<(reduced?1:3);i++){
         const a=(cx===x&&cy===y?Math.random()*Math.PI*2:base)+(i-1)*.65+(Math.random()-.5)*.8;
         const size=7+Math.random()*9, distance=35+Math.random()*100;
-        const shard=this.track(this.add.triangle(cx,cy,0,0,size,3,size*.35,size,color,.98).setStrokeStyle(1,0xffffff,.6).setDepth(6));
+        const shard=this.track(this.add.triangle(cx,cy,0,0,size,3,size*.35,size,color,.98).setStrokeStyle(1,edge,e.type==='lightning'?.8:.6).setDepth(6));
         shard.setAngle(Math.random()*360);
         this.tweens.add({targets:shard,x:cx+Math.cos(a)*distance,y:cy+Math.sin(a)*distance,angle:shard.angle+180+Math.random()*270,
           alpha:0,scale:.35,duration:420+Math.random()*110,ease:'Cubic.easeOut',onComplete:()=>this.dispose(shard)});
       }
     }
-    if(!reduced)this.cameras.main.shake(210,.011);
-    this.time.delayedCall(560,next);
   }
   private gravity(e:Effect,next:()=>void){
     const falls=e.falls??[];
