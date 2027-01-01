@@ -1,16 +1,34 @@
 import Phaser from 'phaser';
 import { Engine, RULES, bounds, type Piece, type Point, type Move } from './engine';
 import { snapAnchor, touchDragAnchor, TOUCH_DRAG } from './drag';
+import { SoundEffects } from './sound';
 import './style.css';
 
 const W=420,H=535,C=48,BX=18,BY=12,TRAY=423;
 const GRID={x:BX,y:BY,cell:C,size:RULES.size};
 const palette=[0x42b9eb,0xffa64e,0xab82f4,0x3acda8,0xf76c9e,0xe9cd57];
 const engine=new Engine();
+const sound=new SoundEffects();
 try{engine.best=Number(localStorage.getItem('block-baam.best'))||0;}catch{}
 const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const score=$('score'),best=$('best'),notice=$('notice');
 const modal=$<HTMLDialogElement>('modal'), cancel=$<HTMLButtonElement>('modal-cancel'), confirm=$<HTMLButtonElement>('modal-confirm');
+const soundButton=$<HTMLButtonElement>('sound');
+function updateSoundButton(){
+  soundButton.textContent=sound.isEnabled?'🔊':'🔇';
+  soundButton.setAttribute('aria-pressed',String(sound.isEnabled));
+  soundButton.setAttribute('aria-label','Sound effects');
+  soundButton.title=sound.isEnabled?'Sound on':'Sound off';
+}
+updateSoundButton();
+soundButton.onclick=()=>{
+  sound.setEnabled(!sound.isEnabled);updateSoundButton();
+  if(sound.isEnabled)sound.play('select');
+};
+for(const event of ['pointerdown','pointerup','touchend','keydown']){
+  window.addEventListener(event,()=>sound.unlock(),{capture:true,passive:true});
+}
+
 let dialogAction=()=>{};
 function dialog(title:string,body:string,action:string,fn:()=>void,allowCancel=true){
   $('modal-title').textContent=title;$('modal-body').textContent=body;confirm.textContent=action;
@@ -56,6 +74,7 @@ class Puzzle extends Phaser.Scene{
     if(modal.open||engine.over||this.drag)return;
     const slot=this.slotAt(p.x,p.y);
     if(slot>=0&&engine.hand[slot]){
+      if(this.selected!==slot)sound.play('select');
       this.selected=slot;this.touch=!!p.wasTouch;
       this.drag={slot,id:p.id,startX:p.x,startY:p.y,moved:false}; this.paint();return;
     }
@@ -79,9 +98,9 @@ class Puzzle extends Phaser.Scene{
   }
   private commit(slot:number,a:Point){
     const result=engine.place(slot,a.x,a.y);
-    if(!result){announce('Try an open space');this.paint();return;}
-    this.selected=-1;this.hover=null;hud();this.paint();this.animate(result);
-    if(engine.over) this.time.delayedCall(350,()=>{if(engine.over)dialog('Game over',`Score: ${engine.score.toLocaleString()}\nBest: ${engine.best.toLocaleString()}`,'Play again',()=>this.restart(),false);});
+    if(!result){sound.play('invalid');announce('Try an open space');this.paint();return;}
+    sound.play('place');this.selected=-1;this.hover=null;hud();this.paint();this.animate(result);
+    if(engine.over) this.time.delayedCall(350,()=>{if(engine.over){sound.play('gameOver');dialog('Game over',`Score: ${engine.score.toLocaleString()}\nBest: ${engine.best.toLocaleString()}`,'Play again',()=>this.restart(),false);}});
   }
   private animate(result:Move){
     const specials=result.effects.filter(e=>e.type!=='line');
@@ -90,8 +109,13 @@ class Puzzle extends Phaser.Scene{
     else if(result.effects.length)announce('BAAM!  +'+result.gained);
     else if(result.spawned)announce('MYSTERY BOX!  10s');
     else announce('+'+result.gained);
+    if(result.spawned){
+      if(result.effects.length)this.time.delayedCall(result.effects.length*85+120,()=>sound.play('spawn'));
+      else sound.play('spawn');
+    }
     for(const [i,e] of result.effects.entries()){
       this.time.delayedCall(i*85,()=>{
+        sound.play(e.type);
         for(const c of e.cells){
           const x=BX+(c.x+.5)*C,y=BY+(c.y+.5)*C;
           const flash=this.add.rectangle(x,y,C-5,C-5,e.type==='line'?0xb9faff:0xffd57f,.9).setDepth(4);

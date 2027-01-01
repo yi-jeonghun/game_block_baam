@@ -26,7 +26,7 @@ The static build is written to `dist/`. Vite uses a relative base path, so the b
 - `src/style.css` — mobile portrait-first layout.
 - `src/engine.test.ts` — unit tests for core mechanics.
 
-Prototype tuning: 10% chance per successful move, max 2 active boxes, 10-second lifetime, 50/30/20 item weights. These are starting points, not validated balance. Item effects resolve atomically before visual highlights; gravity currently moves blocks immediately. No sound, monetization, online rankings, or final artwork yet.
+Prototype tuning: 10% chance per successful move, max 2 active boxes, 10-second lifetime, 50/30/20 item weights. These are starting points, not validated balance. Item effects resolve atomically before visual highlights; gravity currently moves blocks immediately. Sound effects are synthesized using Web Audio after a user gesture; the toolbar sound toggle is persisted locally. No monetization, online rankings, or final artwork yet.
 
 ## GitHub Pages demo deployment
 
