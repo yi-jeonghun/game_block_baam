@@ -16,7 +16,8 @@
     <div><span>SCORE</span><strong id="score">0</strong></div>
     <div class="best"><span>BEST</span><strong id="best">0</strong></div>
   </section>
-  <div class="item-bar"><div id="notice" role="status" aria-live="polite">PLACE. MATCH. BAAM!</div><button id="rotate" disabled aria-label="Rotate selected block">↻ ROTATE 0</button></div>
+  <div class="item-bar" aria-label="Power-ups"><button id="keep" disabled aria-label="Keep selected block"><span id="keep-state">KEEP · LOCKED</span><span id="keep-preview" aria-hidden="true"></span></button><button id="rotate" disabled aria-label="Rotate selected block">↻ ROTATE 0</button></div>
+  <div id="notice" role="status" aria-live="polite">PLACE. MATCH. BAAM!</div>
   <div id="game" aria-label="Block Baam game board"></div>
   <footer>Drag a block to the board · Tap a block to select it</footer>
   <dialog id="modal"><h2 id="modal-title"></h2><p id="modal-body"></p><div class="actions"><button id="modal-cancel">Keep playing</button><button id="modal-confirm">Play</button></div></dialog>

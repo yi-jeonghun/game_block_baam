@@ -2,18 +2,20 @@ import Phaser from 'phaser';
 import { Engine, RULES, KEEP_SLOT, bounds, type Piece, type Point, type Move, type Board, type Cell, type Item, type Effect } from './engine';
 import { snapAnchor, touchDragAnchor, TOUCH_DRAG } from './drag';
 import { SoundEffects } from './sound';
+import { createGem, GEM_COLORS } from './gems';
 import './style.css';
 
 const W=420,H=535,C=48,BX=18,BY=12,TRAY=423;
-const SLOT_W=99,SLOT_X=12,SLOT_GAP=3;
+const SLOT_W=132,SLOT_X=12,SLOT_GAP=4;
 const GRID={x:BX,y:BY,cell:C,size:RULES.size};
-const palette=[0x42b9eb,0xffa64e,0xab82f4,0x3acda8,0xf76c9e,0xe9cd57];
+const palette=GEM_COLORS.map(c=>Number.parseInt(c.slice(1),16));
 const engine=new Engine();
 const sound=new SoundEffects(()=>updateSoundButton());
 try{engine.best=Number(localStorage.getItem('block-baam.best'))||0;}catch{}
 const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const score=$('score'),best=$('best'),notice=$('notice');
 const modal=$<HTMLDialogElement>('modal'), cancel=$<HTMLButtonElement>('modal-cancel'), confirm=$<HTMLButtonElement>('modal-confirm');
+const keepButton=$<HTMLButtonElement>('keep'),keepState=$('keep-state'),keepPreview=$('keep-preview');
 const rotateButton=$<HTMLButtonElement>('rotate');
 const soundButton=$<HTMLButtonElement>('sound');
 function updateSoundButton(){
@@ -40,6 +42,11 @@ for(const event of ['pointerdown','pointerup','touchend','click','keydown']){
   window.addEventListener(event,unlockSound,{capture:true,passive:true});
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sound.pause();});
+// iOS/webviews without full overscroll-behavior support can otherwise refresh
+// when a one-finger swipe starts outside the canvas. Allow help scrolling.
+document.addEventListener('touchmove',event=>{
+  if(event.touches.length===1&&!modal.open&&event.cancelable)event.preventDefault();
+},{passive:false});
 
 let dialogAction=()=>{};
 function dialog(title:string,body:string,action:string,fn:()=>void,allowCancel=true){
@@ -56,7 +63,13 @@ function announce(message:string){
 }
 class Puzzle extends Phaser.Scene{
   private art!:Phaser.GameObjects.Graphics;
-  private keepLabel!:Phaser.GameObjects.Text;
+  private itemArt!:Phaser.GameObjects.Graphics;
+  private gems:Phaser.GameObjects.Image[]=[];
+  private gemCount=0;
+  private gemUrls:string[]=[];
+  private keepPreviewKey='';
+  private keepDrag:{id:number;x:number;y:number;moved:boolean;touch:boolean}|null=null;
+  private skipKeepClick=false;
   private displayBoard:Board|null=null;
   private effectObjects:Phaser.GameObjects.GameObject[]=[];
   private busy=false;
@@ -69,7 +82,10 @@ class Puzzle extends Phaser.Scene{
   private touch=false;
   create(){
     this.art=this.add.graphics();
-    this.keepLabel=this.add.text(SLOT_X+3*SLOT_W+(SLOT_W-SLOT_GAP)/2,TRAY+11,'KEEP',{fontFamily:'Arial',fontSize:'12px',fontStyle:'bold',color:'#ffcf75'}).setOrigin(.5,0);
+    this.itemArt=this.add.graphics().setDepth(2);
+    GEM_COLORS.forEach((_,i)=>{
+      const gem=createGem(i);this.textures.addCanvas('gem-'+i,gem);this.gemUrls.push(gem.toDataURL());
+    });
     this.input.on('pointerdown',this.down,this);
     this.input.on('pointermove',this.move,this);
     this.input.on('pointerup',this.up,this);
@@ -81,7 +97,7 @@ class Puzzle extends Phaser.Scene{
     // Rendering is demand-driven. Input callbacks run independently of the
     // Phaser frame loop, so paint() can request a frame even while it sleeps.
     this.game.events.on(Phaser.Core.Events.POST_RENDER,()=>{
-      if(document.hidden||(!this.drag&&!this.busy))this.game.loop.sleep();
+      if(document.hidden||(!this.drag&&!this.keepDrag&&!this.busy))this.game.loop.sleep();
     });
     const refresh=()=>{if(!document.hidden){engine.expire();this.paint();}};
     document.addEventListener('visibilitychange',()=>{
@@ -97,9 +113,21 @@ class Puzzle extends Phaser.Scene{
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>this.wake()).observe($('game'));
     this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
-    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece and tap KEEP, or drag it into KEEP. Retrieve it like any other piece. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
+    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
+    keepButton.onclick=()=>{
+      if(this.skipKeepClick){this.skipKeepClick=false;return;}
+      if(this.busy||modal.open||engine.over||this.drag)return;
+      if(engine.kept){this.select(KEEP_SLOT);this.paint();}
+      else if(engine.canKeep(this.selected))this.store(this.selected);
+      else if(engine.keepCredits)announce('SELECT A BLOCK TO KEEP');
+    };
+    keepButton.addEventListener('pointerdown',e=>this.keepDown(e));
+    keepButton.addEventListener('pointermove',e=>this.keepMove(e));
+    keepButton.addEventListener('pointerup',e=>this.keepUp(e));
+    keepButton.addEventListener('pointercancel',e=>{if(this.keepDrag?.id===e.pointerId)this.abort();});
+    keepButton.addEventListener('lostpointercapture',e=>{if(this.keepDrag?.id===e.pointerId)this.abort();});
     rotateButton.onclick=()=>{
-      if(this.busy||modal.open||engine.over)return;
+      if(this.busy||modal.open||engine.over||this.drag||this.keepDrag)return;
       if(this.selected<0||!engine.pieceAt(this.selected)){announce('SELECT A BLOCK TO ROTATE');return;}
       if(engine.rotate(this.selected)){sound.play('select');this.hover=null;this.paint();}
     };
@@ -130,25 +158,54 @@ class Puzzle extends Phaser.Scene{
     },Math.max(0,Math.min(125,next)));
   }
   private restart(){this.time.removeAllEvents();this.tweens.killAll();this.effectObjects.forEach(o=>o.destroy());this.effectObjects=[];this.busy=false;this.displayBoard=null;engine.reset();clearTimeout(this.chestTimer);this.chestTimer=undefined;this.abort();this.selected=-1;hud();announce('PLACE. MATCH. BAAM!');this.paint();}
-  private abort(){this.drag=null;this.hover=null;if(this.art)this.paint();}
-  private slotAt(x:number,y:number){const i=Math.floor((x-SLOT_X)/SLOT_W);return y>=TRAY&&y<=H&&i>=0&&i<=KEEP_SLOT?i:-1;}
+  private abort(){this.drag=null;this.keepDrag=null;this.hover=null;if(this.art)this.paint();}
+  private slotAt(x:number,y:number){const i=Math.floor((x-SLOT_X)/SLOT_W);return y>=TRAY&&y<=H&&i>=0&&i<3?i:-1;}
   private dragAnchor(piece:Piece,drag:{startX:number;startY:number},p:Phaser.Input.Pointer):Point|null{
     const current={x:p.x,y:p.y};
     return this.touch?touchDragAnchor(piece,{x:drag.startX,y:drag.startY},current,GRID):snapAnchor(piece,current,GRID);
   }
+  private select(slot:number){
+    if(this.selected!==slot){engine.cancelRotation();sound.play('select');}
+    this.selected=slot;
+  }
+  private keepDown(e:PointerEvent){
+    this.skipKeepClick=false;
+    if(!engine.kept||this.busy||modal.open||engine.over||this.drag||this.keepDrag||e.button!==0)return;
+    this.select(KEEP_SLOT);
+    this.keepDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,touch:e.pointerType==='touch'};
+    keepButton.setPointerCapture(e.pointerId);this.paint();
+  }
+  private keepAnchor(e:PointerEvent,piece:Piece):Point|null{
+    const r=this.game.canvas.getBoundingClientRect();
+    const x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;
+    if(x<BX||x>=BX+8*C||y<BY||y>=BY+8*C)return null;
+    const a=snapAnchor(piece,{x,y},GRID),{w,h}=bounds(piece);
+    return {x:Math.max(0,Math.min(8-w,a.x)),y:Math.max(0,Math.min(8-h,a.y))};
+  }
+  private keepMove(e:PointerEvent){
+    const d=this.keepDrag,p=engine.pieceAt(KEEP_SLOT);
+    if(!d||d.id!==e.pointerId||!p)return;
+    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>6)d.moved=true;
+    if(!d.moved)return;
+    const next=this.keepAnchor(e,p);
+    if(next?.x===this.hover?.x&&next?.y===this.hover?.y)return;
+    this.hover=next;this.paint();
+  }
+  private keepUp(e:PointerEvent){
+    const d=this.keepDrag,p=engine.pieceAt(KEEP_SLOT);
+    if(!d||d.id!==e.pointerId)return;
+    this.keepDrag=null;this.hover=null;
+    if(d.moved){
+      this.skipKeepClick=true;
+      const a=p&&this.keepAnchor(e,p);
+      if(a)this.commit(KEEP_SLOT,a);else this.paint();
+    }else this.paint();
+  }
   private down(p:Phaser.Input.Pointer){
-    if(modal.open||engine.over||this.drag||this.busy)return;
+    if(modal.open||engine.over||this.drag||this.keepDrag||this.busy)return;
     const slot=this.slotAt(p.x,p.y);
-    if(slot===KEEP_SLOT&&!engine.kept){
-      if(engine.canKeep(this.selected))this.store(this.selected);
-      else if(engine.keepCredits)announce('SELECT A BLOCK TO KEEP');
-      else announce('COLLECT A KEEP ITEM');
-      return;
-    }
     if(slot>=0&&engine.pieceAt(slot)){
-      if(this.selected!==slot)engine.cancelRotation();
-      if(this.selected!==slot)sound.play('select');
-      this.selected=slot;this.touch=!!p.wasTouch;
+      this.select(slot);this.touch=!!p.wasTouch;
       this.drag={slot,id:p.id,startX:p.x,startY:p.y,moved:false}; this.paint();return;
     }
     if(this.selected>=0&&p.x>=BX&&p.x<BX+8*C&&p.y>=BY&&p.y<BY+8*C){
@@ -168,7 +225,6 @@ class Puzzle extends Phaser.Scene{
   private up(p:Phaser.Input.Pointer){
     if(!this.drag||p.id!==this.drag.id)return;
     const d=this.drag;const piece=engine.pieceAt(d.slot);this.drag=null;
-    if(d.moved&&this.slotAt(p.x,p.y)===KEEP_SLOT&&engine.canKeep(d.slot)){this.store(d.slot);return;}
     if(d.moved&&piece){const a=this.dragAnchor(piece,d,p);this.hover=null;if(a)this.commit(d.slot,a);else this.paint();}
     else{this.hover=null;this.paint();}
   }
@@ -204,7 +260,9 @@ class Puzzle extends Phaser.Scene{
     const next=()=>this.animate(result,index+1);
     sound.play(e.type==='keep'||e.type==='rotate'?'spawn':e.type);
     if(e.type==='gravity'){announce('GRAVITY BAAM!');this.gravity(e,next);return;}
+    const before=this.displayBoard??engine.board;
     this.displayBoard=e.board;this.paint();
+    if(e.type==='bomb'){announce('BOMB BAAM!');this.blast(e,before,next);return;}
     if(e.type==='keep'||e.type==='rotate'){
       announce(e.type==='keep'?'KEEP UNLOCKED!':'ROTATE UNLOCKED!');
       const label=this.track(this.add.text(BX+(e.at.x+.5)*C,BY+(e.at.y+.5)*C,e.type.toUpperCase()+' +1',{fontFamily:'Arial',fontSize:'22px',fontStyle:'bold',color:'#ffdf85',stroke:'#13263c',strokeThickness:5}).setOrigin(.5).setDepth(6));
@@ -216,19 +274,42 @@ class Puzzle extends Phaser.Scene{
       const flash=this.track(this.add.rectangle(BX+(c.x+.5)*C,BY+(c.y+.5)*C,C-5,C-5,e.type==='line'?0xb9faff:0xffd57f,.9).setDepth(4));
       this.tweens.add({targets:flash,alpha:0,scale:1.15,duration:190,onComplete:()=>this.dispose(flash)});
     }
-    if(e.type==='bomb')this.cameras.main.shake(120,.006);
     this.time.delayedCall(220,next);
+  }
+  private blast(e:Effect,before:Board,next:()=>void){
+    const x=BX+(e.at.x+.5)*C,y=BY+(e.at.y+.5)*C;
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const core=this.track(this.add.circle(x,y,35,0xfff4ce,.95).setDepth(6));
+    this.tweens.add({targets:core,scale:2.6,alpha:0,duration:230,ease:'Quad.easeOut',onComplete:()=>this.dispose(core)});
+    for(let i=0;i<2;i++){
+      const ring=this.track(this.add.circle(x,y,26+i*12,0xffbe48,0).setStrokeStyle(3-i,0xffce77,.9).setDepth(5));
+      this.tweens.add({targets:ring,scale:5-i,alpha:0,delay:i*55,duration:360,ease:'Cubic.easeOut',onComplete:()=>this.dispose(ring)});
+    }
+    for(const c of e.cells){
+      const cx=BX+(c.x+.5)*C,cy=BY+(c.y+.5)*C,color=palette[before[c.y][c.x]?.color??0];
+      const base=Math.atan2(cy-y,cx-x);
+      for(let i=0;i<(reduced?1:3);i++){
+        const a=(cx===x&&cy===y?Math.random()*Math.PI*2:base)+(i-1)*.65+(Math.random()-.5)*.8;
+        const size=7+Math.random()*9, distance=35+Math.random()*100;
+        const shard=this.track(this.add.triangle(cx,cy,0,0,size,3,size*.35,size,color,.98).setStrokeStyle(1,0xffffff,.6).setDepth(6));
+        shard.setAngle(Math.random()*360);
+        this.tweens.add({targets:shard,x:cx+Math.cos(a)*distance,y:cy+Math.sin(a)*distance,angle:shard.angle+180+Math.random()*270,
+          alpha:0,scale:.35,duration:420+Math.random()*110,ease:'Cubic.easeOut',onComplete:()=>this.dispose(shard)});
+      }
+    }
+    if(!reduced)this.cameras.main.shake(210,.011);
+    this.time.delayedCall(560,next);
   }
   private gravity(e:Effect,next:()=>void){
     const falls=e.falls??[];
     const board=(this.displayBoard??engine.board).map(row=>[...row]);
     for(const f of falls)board[f.from.y][f.from.x]=null;
     this.displayBoard=board;this.paint();
-    const moving:Phaser.GameObjects.Graphics[]=[];
+    const moving:Phaser.GameObjects.Container[]=[];
     for(const f of falls){
-      const g=this.track(this.add.graphics().setDepth(3));
-      this.drawCell(g,0,0,f.cell,Date.now());
-      g.setPosition(BX+f.from.x*C+2,BY+f.from.y*C+2);moving.push(g);
+      const gem=this.add.image(0,0,'gem-'+f.cell.color).setOrigin(0).setDisplaySize(C-4,C-4);
+      const overlay=this.add.graphics();this.drawItem(overlay,0,0,f.cell,Date.now());
+      const g=this.track(this.add.container(BX+f.from.x*C+2,BY+f.from.y*C+2,[gem,overlay]).setDepth(3));moving.push(g);
       this.tweens.add({targets:g,y:BY+f.to.y*C+2,duration:180+Math.sqrt(f.to.y-f.from.y)*115,ease:'Quad.easeIn'});
     }
     const duration=falls.length?Math.max(...falls.map(f=>180+Math.sqrt(f.to.y-f.from.y)*115)):160;
@@ -238,13 +319,10 @@ class Puzzle extends Phaser.Scene{
       this.time.delayedCall(100,next);
     });
   }
-  private tile(x:number,y:number,size:number,color:number,alpha=1,g=this.art){
-    const r=Math.max(2,size*.13);
-    g.fillStyle(0x080f1b,.55*alpha);g.fillRoundedRect(x,y+2,size,size,r);
-    g.fillStyle(color,alpha);g.fillRoundedRect(x,y,size,size,r);
-    g.fillStyle(0xffffff,.23*alpha);g.fillRoundedRect(x+size*.09,y+size*.08,size*.82,size*.17,r*.5);
-    g.fillStyle(0x000000,.12*alpha);g.fillRoundedRect(x+size*.08,y+size*.77,size*.84,size*.15,r*.5);
-    g.lineStyle(1,0xffffff,.2*alpha);g.strokeRoundedRect(x+.5,y+.5,size-1,size-1,r);
+  private tile(x:number,y:number,size:number,color:number,alpha=1,depth=1){
+    const index=this.gemCount++;
+    const gem=this.gems[index]??(this.gems[index]=this.add.image(0,0,'gem-'+color).setOrigin(0));
+    gem.setTexture('gem-'+color).setPosition(x,y).setDisplaySize(size,size).setAlpha(alpha).setDepth(depth).setVisible(true);
   }
   private icon(g:Phaser.GameObjects.Graphics,type:Item,x:number,y:number,alpha:number){
     g.fillStyle(0x111e30,.88);g.fillCircle(x,y,15);
@@ -263,8 +341,7 @@ class Puzzle extends Phaser.Scene{
       g.fillTriangle(x+9,y-9,x+12,y+1,x+2,y-1);
     }
   }
-  private drawCell(g:Phaser.GameObjects.Graphics,px:number,py:number,cell:Cell,now:number){
-    this.tile(px,py,C-4,palette[cell.color],1,g);
+  private drawItem(g:Phaser.GameObjects.Graphics,px:number,py:number,cell:Cell,now:number){
     const item=cell.chest;if(!item||item.expiresAt<=now)return;
     const left=item.expiresAt-now;
     this.icon(g,item.type,px+22,py+19,left<3000&&Math.floor(now/250)%2===0?.55:1);
@@ -272,44 +349,56 @@ class Puzzle extends Phaser.Scene{
     g.fillStyle(left<3000?0xff655e:0xffe17e);
     g.fillRoundedRect(px+5,py+35,34*Math.min(1,left/item.durationMs),5,2);
   }
+  private updateKeep(){
+    const p=engine.pieceAt(KEEP_SLOT),available=!!p||engine.keepCredits>0;
+    keepButton.disabled=this.busy||engine.over||!available;
+    keepButton.classList.toggle('charged',available);
+    keepButton.classList.toggle('selected',this.selected===KEEP_SLOT&&!!p);
+    keepButton.setAttribute('aria-pressed',String(this.selected===KEEP_SLOT&&!!p));
+    keepButton.setAttribute('aria-label',p?'Select or drag kept block':engine.keepCredits?'Keep selected block':'KEEP locked');
+    keepState.textContent=p?'KEEP'+(engine.keepCredits?' +'+engine.keepCredits:''):engine.keepCredits?'🔖 KEEP ×'+engine.keepCredits:'KEEP · LOCKED';
+    const key=p?JSON.stringify(p):'empty';
+    if(key===this.keepPreviewKey)return;
+    this.keepPreviewKey=key;keepPreview.replaceChildren();
+    if(!p)return;
+    const {w,h}=bounds(p),size=Math.min(15,65/w,38/h);
+    keepPreview.style.gridTemplateColumns='repeat('+w+','+size+'px)';
+    keepPreview.style.gridTemplateRows='repeat('+h+','+size+'px)';
+    for(const c of p.cells){
+      const img=document.createElement('img');img.src=this.gemUrls[p.color];img.alt='';
+      img.draggable=false;img.style.gridColumn=String(c.x+1);img.style.gridRow=String(c.y+1);keepPreview.append(img);
+    }
+  }
   private paint(){
     engine.expire();
-    const g=this.art;g.clear();
+    const g=this.art;g.clear();this.itemArt.clear();this.gemCount=0;
     g.fillStyle(0x0a1220);g.fillRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     g.lineStyle(1.5,0x425d79);g.strokeRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     const now=Date.now(),board=this.displayBoard??engine.board;
     for(let y=0;y<8;y++)for(let x=0;x<8;x++){
       const px=BX+x*C+2,py=BY+y*C+2,cell=board[y][x];
       g.fillStyle(0x1c2b40);g.fillRoundedRect(px,py,C-4,C-4,6);
-      if(cell)this.drawCell(g,px,py,cell,now);
+      if(cell){this.tile(px,py,C-4,cell.color);this.drawItem(this.itemArt,px,py,cell,now);}
     }
-    for(let i=0;i<=KEEP_SLOT;i++){
-      const p=engine.pieceAt(i),x=SLOT_X+i*SLOT_W,w=SLOT_W-SLOT_GAP,keep=i===KEEP_SLOT;
-      const available=keep&&(engine.keepCredits>0||engine.kept!==null);
-      g.fillStyle(i===this.selected?0x2d435d:available?0x224b4b:0x172539);g.fillRoundedRect(x,TRAY,w,103,12);
-      g.lineStyle(i===this.selected||available?2:1,i===this.selected||available?0xffcf75:0x32465d);g.strokeRoundedRect(x,TRAY,w,103,12);
-      if(keep){
-        this.keepLabel.setText(engine.kept?'KEEP':engine.keepCredits?'KEEP ×'+engine.keepCredits:'KEEP · LOCKED')
-          .setColor(available?'#ffcf75':'#8195aa').setFontSize(available?12:11);
-        if(!p&&engine.keepCredits)this.icon(g,'keep',x+w/2,TRAY+57,1);
-        if(!p&&!engine.keepCredits){
-          g.lineStyle(2,0x8195aa);g.strokeCircle(x+w/2,TRAY+49,7);
-          g.fillStyle(0x8195aa);g.fillRoundedRect(x+w/2-9,TRAY+49,18,15,3);
-        }
-      }
+    for(let i=0;i<3;i++){
+      const p=engine.pieceAt(i),x=SLOT_X+i*SLOT_W,w=SLOT_W-SLOT_GAP;
+      g.fillStyle(i===this.selected?0x2d435d:0x172539);g.fillRoundedRect(x,TRAY,w,103,12);
+      g.lineStyle(i===this.selected?2:1,i===this.selected?0xffcf75:0x32465d);g.strokeRoundedRect(x,TRAY,w,103,12);
       if(!p)continue;
-      const {w:pw,h}=bounds(p),size=Math.min(25,(w-10)/pw,(keep?66:86)/h);
-      for(const c of p.cells)this.tile(x+(w-pw*size)/2+c.x*size+1,TRAY+(keep?16:0)+(103-(keep?16:0)-h*size)/2+c.y*size+1,size-2,palette[p.color],this.drag?.slot===i&&this.drag.moved?.34:1);
+      const {w:pw,h}=bounds(p),size=Math.min(28,(w-12)/pw,86/h);
+      for(const c of p.cells)this.tile(x+(w-pw*size)/2+c.x*size+1,TRAY+(103-h*size)/2+c.y*size+1,size-2,p.color,this.drag?.slot===i&&this.drag.moved?.34:1);
     }
+    this.updateKeep();
     rotateButton.textContent='↻ ROTATE '+engine.rotateCredits;
     rotateButton.disabled=this.busy||!engine.rotateCredits||engine.over;
     rotateButton.classList.toggle('charged',engine.rotateCredits>0);
     if(this.hover&&this.selected>=0){
       const p=engine.pieceAt(this.selected);if(p){
         const valid=engine.canPlace(p,this.hover.x,this.hover.y);
-        for(const c of p.cells){const x=this.hover.x+c.x,y=this.hover.y+c.y;if(x>=0&&y>=0&&x<8&&y<8)this.tile(BX+x*C+2,BY+y*C+2,C-4,valid?palette[p.color]:0xff5264,valid?.78:.55);}
+        for(const c of p.cells){const x=this.hover.x+c.x,y=this.hover.y+c.y;if(x>=0&&y>=0&&x<8&&y<8)this.tile(BX+x*C+2,BY+y*C+2,C-4,valid?p.color:6,valid?.78:.55,3);}
       }
     }
+    for(let i=this.gemCount;i<this.gems.length;i++)this.gems[i].setVisible(false);
     if(this.chestTimer===undefined)this.scheduleChestTick();
     this.wake();
   }
