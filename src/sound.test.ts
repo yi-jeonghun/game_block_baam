@@ -21,6 +21,7 @@ class FakeAudioContext {
   constructor(){created++;FakeAudioContext.last=this;}
 }
 beforeEach(()=>{
+  vi.useFakeTimers();
   created=0;
   const values=new Map<string,string>();
   vi.stubGlobal('localStorage',{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v)});
@@ -28,7 +29,7 @@ beforeEach(()=>{
   vi.stubGlobal('document',{hidden:false});
   vi.stubGlobal('navigator',{userAgent:'Chromium desktop',maxTouchPoints:0});
 });
-afterEach(()=>vi.unstubAllGlobals());
+afterEach(()=>{vi.clearAllTimers();vi.useRealTimers();vi.unstubAllGlobals();});
 
 describe('sound effects',()=>{
   it('does not create an AudioContext until a user gesture unlocks it',()=>{
@@ -111,6 +112,23 @@ describe('sound effects',()=>{
     s.unlock();await Promise.resolve();
     expect(session.type).toBe('playback');
     s.setEnabled(false);expect(session.type).toBe('auto');
+  });
+  it('suspends audio after five silent seconds, then resumes on the next gesture',async()=>{
+    const session={type:'auto'};
+    vi.stubGlobal('navigator',{userAgent:'iPhone',maxTouchPoints:5,audioSession:session});
+    const s=new SoundEffects();s.unlock();await Promise.resolve();
+    const ctx=FakeAudioContext.last;
+    vi.advanceTimersByTime(4500);s.play('place');
+    vi.advanceTimersByTime(4999);expect(ctx.suspend).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(ctx.state).toBe('suspended');expect(session.type).toBe('auto');
+    expect(s.isAvailable).toBe(true);expect(s.isReady).toBe(false);
+    s.play('select');s.unlock();await Promise.resolve();
+    expect(ctx.resume).toHaveBeenCalledTimes(2);
+    expect(ctx.createOscillator).toHaveBeenCalledTimes(3);
+    expect(s.isReady).toBe(true);expect(session.type).toBe('playback');
+    s.setEnabled(false);expect(ctx.state).toBe('suspended');
+    expect(s.isAvailable).toBe(false);
   });
   it('falls back silently when Web Audio is unavailable',()=>{
     vi.stubGlobal('window',{});

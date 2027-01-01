@@ -4,6 +4,7 @@ const STORAGE_KEY = 'block-baam.sound';
 const MASTER_LEVEL = 0.28;
 const MOBILE_LEVEL = 0.42;
 const MAX_PENDING_AGE = 700;
+const AUDIO_IDLE_MS = 5000;
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
 
 function appleMobile() {
@@ -19,12 +20,15 @@ export class SoundEffects {
   private pending: { effect: SoundEffect; at: number }[] = [];
   private primed = false;
   private sessionClaimed = false;
+  private parked = false;
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly onStateChange: () => void = () => {}) {
     try { this.enabled = localStorage.getItem(STORAGE_KEY) !== 'off'; } catch {}
   }
   get isEnabled() { return this.enabled; }
-  get isReady() { return this.enabled && this.context?.state === 'running'; }
+  get isReady() { return this.enabled && !this.parked && this.context?.state === 'running'; }
+  get isAvailable() { return this.isReady || (this.enabled && this.parked); }
 
   private get masterLevel() {
     return navigator.maxTouchPoints > 0 ? MOBILE_LEVEL : MASTER_LEVEL;
@@ -54,7 +58,7 @@ export class SoundEffects {
       this.master.gain.setValueAtTime(enabled ? this.masterLevel : 0, this.context.currentTime);
     }
     if (enabled) this.unlock();
-    else { this.pending = []; this.setMediaSession(false); }
+    else this.pause();
     this.onStateChange();
   }
 
@@ -89,9 +93,12 @@ export class SoundEffects {
         };
       }
       const ctx = this.context;
+      const wasParked = this.parked;
+      this.parked = false;
+      this.scheduleIdle();
       // Start a one-frame silent source synchronously within the gesture,
       // in addition to resume(). No looping media and no background audio.
-      if (!this.primed || ctx.state !== 'running') {
+      if (wasParked || !this.primed || ctx.state !== 'running') {
         try {
           const source = ctx.createBufferSource();
           source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
@@ -101,9 +108,13 @@ export class SoundEffects {
           this.primed = true;
         } catch { /* Still try resume even if priming is unsupported. */ }
       }
-      if (ctx.state !== 'running') {
+      if (wasParked || ctx.state !== 'running') {
         void ctx.resume().then(
-          () => { if (this.context === ctx) { this.flush(); this.onStateChange(); } },
+          () => { if (this.context === ctx) {
+            if (!this.enabled || document.hidden) this.pause();
+            else if (this.parked) this.suspendContext();
+            else { this.flush(); this.onStateChange(); }
+          } },
           () => { if (this.context === ctx) { this.primed = false; this.onStateChange(); } },
         );
       } else this.flush();
@@ -111,15 +122,34 @@ export class SoundEffects {
     } catch { /* Unavailable audio must never interrupt gameplay. */ }
   }
 
-  // Returning from a call, app switch or locked screen can interrupt iOS
-  // audio. Drop stale effects and let the next user gesture resume it.
-  pause() {
-    this.pending = [];
-    this.primed = false;
-    this.setMediaSession(false);
+  private scheduleIdle() {
+    clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      // Leave enough time for the longest effect and delayed item sounds.
+      this.parked = this.isReady;
+      this.primed = false;
+      this.setMediaSession(false);
+      this.suspendContext();
+      this.onStateChange();
+    }, AUDIO_IDLE_MS);
+  }
+
+  private suspendContext() {
     if (this.context?.state === 'running') {
       try { void this.context.suspend().catch(() => {}); } catch {}
     }
+  }
+
+  // Returning from a call, app switch or locked screen can interrupt iOS
+  // audio. Drop stale effects and let the next user gesture resume it.
+  pause() {
+    clearTimeout(this.idleTimer);this.idleTimer = undefined;
+    this.parked = false;
+    this.pending = [];
+    this.primed = false;
+    this.setMediaSession(false);
+    this.suspendContext();
     this.onStateChange();
   }
 
@@ -182,6 +212,7 @@ export class SoundEffects {
   }
 
   private render(effect: SoundEffect) {
+    this.scheduleIdle();
     try {
       const t = this.context!.currentTime + 0.008;
       switch (effect) {

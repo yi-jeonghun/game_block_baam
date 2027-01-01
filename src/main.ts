@@ -15,14 +15,14 @@ const score=$('score'),best=$('best'),notice=$('notice');
 const modal=$<HTMLDialogElement>('modal'), cancel=$<HTMLButtonElement>('modal-cancel'), confirm=$<HTMLButtonElement>('modal-confirm');
 const soundButton=$<HTMLButtonElement>('sound');
 function updateSoundButton(){
-  soundButton.textContent=!sound.isEnabled?'🔇':sound.isReady?'🔊':'🔈';
+  soundButton.textContent=!sound.isEnabled?'🔇':sound.isAvailable?'🔊':'🔈';
   soundButton.setAttribute('aria-pressed',String(sound.isEnabled));
   soundButton.setAttribute('aria-label','Sound effects');
-  soundButton.title=!sound.isEnabled?'Sound off':sound.isReady?'Sound on':'Tap to enable sound';
+  soundButton.title=!sound.isEnabled?'Sound off':sound.isAvailable?'Sound on':'Tap to enable sound';
 }
 updateSoundButton();
 soundButton.onclick=()=>{
-  if(!sound.isEnabled||!sound.isReady){
+  if(!sound.isEnabled||!sound.isAvailable){
     sound.setEnabled(true);sound.play('select');
   }else sound.setEnabled(false);
   updateSoundButton();
@@ -47,15 +47,20 @@ function dialog(title:string,body:string,action:string,fn:()=>void,allowCancel=t
 confirm.onclick=()=>{modal.close();dialogAction();};cancel.onclick=()=>modal.close();
 modal.addEventListener('cancel',e=>{if(engine.over)e.preventDefault();});
 function hud(){score.textContent=engine.score.toLocaleString();best.textContent=engine.best.toLocaleString();try{localStorage.setItem('block-baam.best',String(engine.best));}catch{}}
-let noticeUntil=0;
-function announce(message:string){notice.textContent=message;noticeUntil=Date.now()+3000;}
+let noticeTimer: ReturnType<typeof setTimeout>|undefined;
+function announce(message:string){
+  notice.textContent=message;clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(()=>{notice.textContent='PLACE. MATCH. BAAM!';},3000);
+}
 class Puzzle extends Phaser.Scene{
   private art!:Phaser.GameObjects.Graphics;
   private symbols:Phaser.GameObjects.Text[]=[];
   private selected=-1;
   private drag:{slot:number;id:number;startX:number;startY:number;moved:boolean}|null=null;
   private hover:Point|null=null;
-  private lastPaint=0;
+  private chestTimer: ReturnType<typeof setTimeout>|undefined;
+  private animationRemaining=0;
+  private wakeFrame=0;
   private touch=false;
   create(){
     this.art=this.add.graphics();
@@ -68,12 +73,53 @@ class Puzzle extends Phaser.Scene{
     this.game.canvas.addEventListener('touchcancel',()=>this.abort());
     this.game.canvas.addEventListener('contextmenu',e=>e.preventDefault());
     window.addEventListener('blur',()=>this.abort());
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)this.abort();});
+    // Rendering is demand-driven. Input callbacks run independently of the
+    // Phaser frame loop, so paint() can request a frame even while it sleeps.
+    this.game.events.on(Phaser.Core.Events.POST_RENDER,()=>{
+      if(document.hidden||(!this.drag&&this.animationRemaining<=0))this.game.loop.sleep();
+    });
+    const refresh=()=>{if(!document.hidden){engine.expire();this.paint();}};
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){
+        this.abort();clearTimeout(this.chestTimer);this.chestTimer=undefined;
+        cancelAnimationFrame(this.wakeFrame);this.wakeFrame=0;this.game.loop.sleep();
+      }else refresh();
+    });
+    // ScaleManager normally checks the parent size in the game loop.
+    // Wake it for resizing/orientation changes even when the board is idle.
+    window.addEventListener('resize',()=>this.wake());
+    window.visualViewport?.addEventListener('resize',()=>this.wake());
+    if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>this.wake()).observe($('game'));
+    this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
     $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nMystery boxes disappear after 10 seconds. Clear their line before time runs out to trigger a bomb, gravity or lightning. Boxes caught in an item effect can chain!','Got it',()=>{},false);
     hud();this.paint();
   }
-  private restart(){engine.reset();this.abort();this.selected=-1;hud();announce('PLACE. MATCH. BAAM!');this.paint();}
+  private wake(){
+    if(document.hidden||!this.game.loop.started||this.game.loop.running||this.wakeFrame)return;
+    // Defer to avoid stepping Phaser in the middle of a native input callback.
+    this.wakeFrame=requestAnimationFrame(()=>{
+      this.wakeFrame=0;
+      if(!document.hidden&&!this.game.loop.running){
+        this.game.loop.resetDelta();
+        this.game.loop.wake();
+      }
+    });
+  }
+  private scheduleChestTick(){
+    clearTimeout(this.chestTimer);this.chestTimer=undefined;
+    if(document.hidden)return;
+    const now=Date.now();
+    let next=Infinity;
+    for(const row of engine.board)for(const cell of row){
+      if(cell?.chest)next=Math.min(next,cell.chest.expiresAt-now);
+    }
+    if(Number.isFinite(next))this.chestTimer=setTimeout(()=>{
+      this.chestTimer=undefined;
+      if(!document.hidden){engine.expire();this.paint();}
+    },Math.max(0,Math.min(125,next)));
+  }
+  private restart(){engine.reset();clearTimeout(this.chestTimer);this.chestTimer=undefined;this.abort();this.selected=-1;hud();announce('PLACE. MATCH. BAAM!');this.paint();}
   private abort(){this.drag=null;this.hover=null;if(this.art)this.paint();}
   private slotAt(x:number,y:number){const i=Math.floor((x-12)/132);return y>=TRAY&&y<=H&&i>=0&&i<3?i:-1;}
   private dragAnchor(piece:Piece,drag:{startX:number;startY:number},p:Phaser.Input.Pointer):Point|null{
@@ -94,11 +140,13 @@ class Puzzle extends Phaser.Scene{
   }
   private move(p:Phaser.Input.Pointer){
     if(!this.drag||p.id!==this.drag.id)return;
-    const d=this.drag;if(Math.hypot(p.x-d.startX,p.y-d.startY)>(this.touch?TOUCH_DRAG.threshold:7))d.moved=true;
+    const d=this.drag;const wasMoved=d.moved;if(Math.hypot(p.x-d.startX,p.y-d.startY)>(this.touch?TOUCH_DRAG.threshold:7))d.moved=true;
     if(!d.moved)return;
     const piece=engine.hand[d.slot];if(!piece)return;
     // Apply the same touch projection for preview and release.
-    this.hover=this.dragAnchor(piece,d,p);this.paint();
+    const next=this.dragAnchor(piece,d,p);
+    if(wasMoved&&next?.x===this.hover?.x&&next?.y===this.hover?.y)return;
+    this.hover=next;this.paint();
   }
   private up(p:Phaser.Input.Pointer){
     if(!this.drag||p.id!==this.drag.id)return;
@@ -109,6 +157,9 @@ class Puzzle extends Phaser.Scene{
   private commit(slot:number,a:Point){
     const result=engine.place(slot,a.x,a.y);
     if(!result){sound.play('invalid');announce('Try an open space');this.paint();return;}
+    // Keep Phaser's clock alive for all staggered effects and tweens.
+    const effectDuration=result.effects.length?result.effects.length*85+600:0;
+    this.animationRemaining=Math.max(this.animationRemaining,effectDuration,engine.over?450:0);
     sound.play('place');this.selected=-1;this.hover=null;hud();this.paint();this.animate(result);
     if(engine.over) this.time.delayedCall(350,()=>{if(engine.over){sound.play('gameOver');dialog('Game over',`Score: ${engine.score.toLocaleString()}\nBest: ${engine.best.toLocaleString()}`,'Play again',()=>this.restart(),false);}});
   }
@@ -148,6 +199,7 @@ class Puzzle extends Phaser.Scene{
     g.lineStyle(1,0xffffff,.2*alpha);g.strokeRoundedRect(x+.5,y+.5,size-1,size-1,r);
   }
   private paint(){
+    engine.expire();
     const g=this.art;g.clear();this.symbols.forEach(s=>s.setVisible(false));let chestIndex=0;
     g.fillStyle(0x0a1220);g.fillRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     g.lineStyle(1.5,0x425d79);g.strokeRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
@@ -183,10 +235,11 @@ class Puzzle extends Phaser.Scene{
         for(const c of p.cells){const x=this.hover.x+c.x,y=this.hover.y+c.y;if(x>=0&&y>=0&&x<8&&y<8)this.tile(BX+x*C+2,BY+y*C+2,C-4,valid?palette[p.color]:0xff5264,valid?.78:.55);}
       }
     }
+    if(this.chestTimer===undefined)this.scheduleChestTick();
+    this.wake();
   }
-  update(time:number){
-    if(time-this.lastPaint>=100){engine.expire();this.paint();this.lastPaint=time;}
-    if(noticeUntil&&Date.now()>noticeUntil){noticeUntil=0;notice.textContent='PLACE. MATCH. BAAM!';}
+  update(_time:number,delta:number){
+    this.animationRemaining=Math.max(0,this.animationRemaining-delta);
   }
 }
-new Phaser.Game({type:Phaser.AUTO,parent:'game',width:W,height:H,transparent:true,scene:Puzzle,scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},render:{antialias:true},input:{activePointers:2},audio:{noAudio:true}});
+new Phaser.Game({type:Phaser.AUTO,parent:'game',width:W,height:H,transparent:true,scene:Puzzle,scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},render:{antialias:true},fps:{limit:navigator.maxTouchPoints>0?30:60},input:{activePointers:2},audio:{noAudio:true}});
