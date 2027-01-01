@@ -64,15 +64,18 @@ describe('Block Baam engine',()=>{
     e.place(2,2,0);expect(e.board.flat().filter(c=>c?.chest)).toHaveLength(2);
   });
   it('chooses the new hand using the score after the final piece and restores the opening tier on reset',()=>{
-    const e=testEngine(()=>.999);e.score=4990;e.hand=[single,null,null];
+    const e=testEngine(()=>.925);e.score=4990;e.hand=[single,null,null];
     e.place(0,0,0);expect(e.score).toBe(5000);
-    expect(e.hand.every(p=>p?.cells.length===4)).toBe(true); // final hard pattern for this RNG
+    // .925 selects normal at 4,000 but hard at 5,000, exactly one after the cap.
+    expect(e.hand.filter(p=>p?.cells.length===3)).toHaveLength(1);
+    expect(e.hand.filter(p=>JSON.stringify(p?.cells)===JSON.stringify([{x:1,y:0},{x:2,y:0},{x:0,y:1},{x:1,y:1}]))).toHaveLength(1);
     e.reset();expect(e.score).toBe(0);expect(e.hand.filter(p=>p?.cells.length===3)).toHaveLength(2);
   });
   it('uses the current difficulty when KEEP stores the final tray piece',()=>{
-    const e=testEngine(()=>.999);e.score=5000;e.hand=[single,null,null];e.keepCredits=1;
+    const e=testEngine(()=>.925);e.score=5000;e.hand=[single,null,null];e.keepCredits=1;
     expect(e.store(0)).toBe(true);expect(e.kept).toBe(single);
-    expect(e.hand.every(p=>p?.cells.length===4)).toBe(true);
+    expect(e.hand.filter(p=>p?.cells.length===3)).toHaveLength(1);
+    expect(e.hand.filter(p=>JSON.stringify(p?.cells)===JSON.stringify([{x:1,y:0},{x:2,y:0},{x:0,y:1},{x:1,y:1}]))).toHaveLength(1);
   });
   it('does not trigger expired boxes',()=>{const e=testEngine();almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:1000,durationMs:20000,type:'bomb'};const r=e.place(0,7,4)!;expect(r.chests).toBe(0);expect(r.effects.map(x=>x.type)).toEqual(['line']);});
   it('triggers bomb and boxes caught in its blast',()=>{const e=testEngine(()=>.2);almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};e.board[3][3]={color:0,chest:{id:2,expiresAt:2000,durationMs:20000,type:'bomb'}};e.board[2][3]={color:1};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toEqual(['line','bomb','bomb']);expect(e.board[2][3]).toBeNull();});
