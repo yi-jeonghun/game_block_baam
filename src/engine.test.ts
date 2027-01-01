@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Engine, type Piece } from './engine';
+import { Engine, KEEP_SLOT, rotated, type Piece } from './engine';
 const single:Piece={cells:[{x:0,y:0}],color:2};
 const testEngine=(random=()=>.9, clock=()=>1000)=>{const e=new Engine(random,clock);e.board=e.board.map(r=>r.map(()=>null));e.hand=[single,single,single];return e;};
 function almostRow(e:Engine,y:number){for(let x=0;x<7;x++)e.board[y][x]={color:0};}
@@ -7,10 +7,63 @@ describe('Block Baam engine',()=>{
   it('rejects overlap/out of bounds without consuming a piece',()=>{const e=testEngine();e.board[0][0]={color:1};expect(e.place(0,0,0)).toBeNull();expect(e.place(0,-1,0)).toBeNull();expect(e.hand[0]).toBe(single);expect(e.score).toBe(0);});
   it('clears intersecting rows and columns only once',()=>{const e=testEngine();almostRow(e,7);for(let y=0;y<7;y++)e.board[y][7]={color:1};const r=e.place(0,7,7)!;expect(r.effects[0].cells).toHaveLength(15);expect(e.board.flat().filter(Boolean)).toHaveLength(0);expect(e.score).toBe(360);});
   it('refills only when all three pieces have been used',()=>{const e=testEngine();e.place(0,0,0);expect(e.hand[0]).toBeNull();e.place(1,1,0);e.place(2,2,0);expect(e.hand.every(Boolean)).toBe(true);});
-  it('spawns a timed box and expires it without deleting the block',()=>{let now=1000;const e=testEngine(()=>0,()=>now);expect(e.place(0,0,0)?.spawned).toBe(true);expect(e.board[0][0]?.chest?.expiresAt).toBe(11000);now=11000;expect(e.expire()).toBe(true);expect(e.board[0][0]).toEqual({color:2});});
-  it('does not trigger expired boxes',()=>{const e=testEngine();almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:1000};const r=e.place(0,7,4)!;expect(r.chests).toBe(0);expect(r.effects.map(x=>x.type)).toEqual(['line']);});
-  it('triggers bomb and boxes caught in its blast',()=>{const e=testEngine(()=>.2);almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:2000};e.board[3][3]={color:0,chest:{id:2,expiresAt:2000}};e.board[2][3]={color:1};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toEqual(['line','bomb','bomb']);expect(e.board[2][3]).toBeNull();});
-  it('gravity preserves active boxes, compacts columns and clears new lines',()=>{const e=testEngine(()=>.6);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000};for(let x=0;x<8;x++)e.board[x%3][x]={color:2};e.board[0][0]!.chest={id:2,expiresAt:3000};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toContain('gravity');expect(e.board.flat().filter(Boolean)).toHaveLength(0);});
-  it('lightning triggers and removes another line',()=>{const e=testEngine(()=>.9);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000};e.board[0][2]={color:0};expect(e.place(0,7,4)?.effects.map(e=>e.type)).toEqual(['line','lightning']);expect(e.board[0][2]).toBeNull();});
+  it('spawns a timed box and expires it without deleting the block',()=>{let now=1000;const e=testEngine(()=>0,()=>now);expect(e.place(0,0,0)?.spawned).toBe(true);expect(e.board[0][0]?.chest).toEqual({id:1,expiresAt:11000,type:'bomb'});now=11000;expect(e.expire()).toBe(true);expect(e.board[0][0]).toEqual({color:2});});
+  it('does not trigger expired boxes',()=>{const e=testEngine();almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:1000,type:'bomb'};const r=e.place(0,7,4)!;expect(r.chests).toBe(0);expect(r.effects.map(x=>x.type)).toEqual(['line']);});
+  it('triggers bomb and boxes caught in its blast',()=>{const e=testEngine(()=>.2);almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:2000,type:'bomb'};e.board[3][3]={color:0,chest:{id:2,expiresAt:2000,type:'bomb'}};e.board[2][3]={color:1};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toEqual(['line','bomb','bomb']);expect(e.board[2][3]).toBeNull();});
+  it('gravity preserves active boxes, compacts columns and clears new lines',()=>{const e=testEngine(()=>.6);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,type:'gravity'};for(let x=0;x<8;x++)e.board[x%3][x]={color:2};e.board[0][0]!.chest={id:2,expiresAt:3000,type:'gravity'};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toContain('gravity');expect(e.board.flat().filter(Boolean)).toHaveLength(0);});
+  it('lightning triggers and removes another line',()=>{const e=testEngine(()=>.9);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,type:'lightning'};e.board[0][2]={color:0};expect(e.place(0,7,4)?.effects.map(e=>e.type)).toEqual(['line','lightning']);expect(e.board[0][2]).toBeNull();});
+  it('determines the visible item type at spawn and never rerolls it at clearing',()=>{
+    let random=0;const e=testEngine(()=>random);e.place(0,0,0);expect(e.board[0][0]?.chest?.type).toBe('bomb');
+    random=.99;for(let x=1;x<7;x++)e.board[0][x]={color:0};
+    expect(e.place(1,7,0)?.effects.map(f=>f.type)).toEqual(['line','bomb']);
+  });
+  it('records pre-clear and post-gravity snapshots before subsequent lines clear',()=>{
+    const e=testEngine();almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,type:'gravity'};
+    for(let x=0;x<8;x++)e.board[x%3][x]={color:x%6};
+    const r=e.place(0,7,4)!;const gravity=r.effects[1];
+    expect(r.initialBoard[4].every(Boolean)).toBe(true);
+    expect(r.effects[0].board[4].every(c=>!c)).toBe(true);
+    expect(gravity.falls).toHaveLength(8);expect(gravity.falls?.every(f=>f.to.y===7)).toBe(true);
+    expect(gravity.board[7].every(Boolean)).toBe(true);expect(r.effects[2].type).toBe('line');
+    expect(e.board[7].every(c=>!c)).toBe(true);
+  });
+  it('earns KEEP through a cleared visible item, stores only one piece and uses it once',()=>{
+    const e=testEngine();almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,type:'keep'};
+    expect(e.store(1)).toBe(false);expect(e.place(0,7,4)?.effects.map(f=>f.type)).toEqual(['line','keep']);
+    expect(e.keepCredits).toBe(1);expect(e.store(1)).toBe(true);expect(e.keepCredits).toBe(0);
+    expect(e.kept).toBe(single);expect(e.hand[1]).toBeNull();expect(e.store(2)).toBe(false);
+    expect(e.place(KEEP_SLOT,-1,0)).toBeNull();expect(e.kept).toBe(single);
+    expect(e.place(KEEP_SLOT,0,0)).not.toBeNull();expect(e.kept).toBeNull();
+  });
+  it('refills the hand when the last tray block is kept and clears all powers on restart',()=>{
+    const e=testEngine();e.hand=[null,null,single];e.keepCredits=2;e.rotateCredits=1;
+    expect(e.store(2)).toBe(true);expect(e.hand.every(Boolean)).toBe(true);
+    expect(e.store(0)).toBe(false);expect(e.keepCredits).toBe(1);
+    e.reset();expect([e.kept,e.keepCredits,e.rotateCredits,e.rotation]).toEqual([null,0,0,null]);
+  });
+  it('grants ROTATE on clearing and consumes one charge only on successful rotated placement',()=>{
+    const e=testEngine();almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,type:'rotate'};
+    const long:Piece={color:0,cells:[{x:0,y:0},{x:1,y:0}]};e.hand[1]=long;
+    expect(e.rotate(1)).toBe(false);e.place(0,7,4);expect(e.rotateCredits).toBe(1);
+    expect(e.rotate(1)).toBe(true);expect(e.pieceAt(1)?.cells).toEqual([{x:0,y:0},{x:0,y:1}]);
+    expect(e.place(1,0,7)).toBeNull();expect(e.rotateCredits).toBe(1);
+    expect(e.place(1,0,0)).not.toBeNull();expect(e.rotateCredits).toBe(0);expect(e.rotation).toBeNull();
+    expect(e.board[1][0]).toEqual({color:0});
+  });
+  it('allows cycling and cancelling rotation without using a charge',()=>{
+    const e=testEngine();e.rotateCredits=1;const p:Piece={color:0,cells:[{x:0,y:0},{x:1,y:0},{x:0,y:1}]};e.hand[0]=p;
+    for(let n=0;n<4;n++)expect(e.rotate(0)).toBe(true);
+    expect(e.pieceAt(0)).toBe(p);expect(e.rotateCredits).toBe(1);
+    e.rotate(0);e.cancelRotation();expect(e.pieceAt(0)).toBe(p);expect(e.rotateCredits).toBe(1);
+    expect(rotated(p).cells).toEqual([{x:1,y:0},{x:1,y:1},{x:0,y:0}]);
+  });
+  it('does not end the game when a held or rotated piece fits, or last tray piece can be stored',()=>{
+    const e=testEngine();const long:Piece={color:0,cells:[{x:0,y:0},{x:1,y:0}]};
+    e.board=e.board.map(row=>row.map(()=>({color:0})));e.board[0][0]=null;e.board[1][0]=null;
+    e.hand=[long,null,null];expect(e.hasMove()).toBe(false);
+    e.rotateCredits=1;expect(e.hasMove()).toBe(true);e.rotateCredits=0;
+    e.kept=single;expect(e.hasMove()).toBe(true);e.kept=null;
+    e.keepCredits=1;expect(e.hasMove()).toBe(true);
+  });
   it('detects game over when none of the remaining pieces fit',()=>{const e=testEngine();const long={cells:[{x:0,y:0},{x:1,y:0}],color:0};e.board=e.board.map((row,y)=>row.map((_,x)=>(x+y)%2===0?{color:1}:null));e.hand=[single,long,long];e.place(0,1,0);expect(e.over).toBe(true);});
 });
