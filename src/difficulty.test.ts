@@ -3,12 +3,12 @@ import { BLOCK_PATTERNS, DIFFICULTY_TIERS, dealCategories, dealPatterns, difficu
 
 describe('difficulty configuration', () => {
   it.each([
-    [0, 20, 25, 65, 30, 5], [999, 20, 25, 65, 30, 5],
-    [1000, 18, 22, 55, 35, 10], [1999, 18, 22, 55, 35, 10],
-    [2000, 16, 19, 45, 40, 15], [2999, 16, 19, 45, 40, 15],
-    [3000, 14, 16, 35, 45, 20], [3999, 14, 16, 35, 45, 20],
-    [4000, 12, 13, 25, 50, 25], [4999, 12, 13, 25, 50, 25],
-    [5000, 10, 10, 20, 45, 35], [50000, 10, 10, 20, 45, 35],
+    [0, 20, 30, 70, 27, 3], [999, 20, 30, 70, 27, 3],
+    [1000, 18, 27, 60, 33, 7], [1999, 18, 27, 60, 33, 7],
+    [2000, 16, 24, 50, 40, 10], [2999, 16, 24, 50, 40, 10],
+    [3000, 14, 20, 40, 45, 15], [3999, 14, 20, 40, 45, 15],
+    [4000, 12, 16, 30, 50, 20], [4999, 12, 16, 30, 50, 20],
+    [5000, 10, 12, 25, 50, 25], [50000, 10, 12, 25, 50, 25],
   ])('at score %i uses the agreed item and block settings', (score, seconds, chance, easy, normal, hard) => {
     const tier = difficultyAt(score);
     expect([tier.itemSeconds, tier.itemChance]).toEqual([seconds, chance]);
@@ -36,10 +36,10 @@ describe('difficulty configuration', () => {
   });
 
   it('allows unrestricted three-hard hands after 5,000 and applies candidate weight boundaries', () => {
-    expect(dealCategories(5000, () => .199)).toEqual(['easy','easy','easy']);
-    expect(dealCategories(5000, () => .20)).toEqual(['normal','normal','normal']);
-    expect(dealCategories(5000, () => .649)).toEqual(['normal','normal','normal']);
-    expect(dealCategories(5000, () => .65)).toEqual(['hard','hard','hard']);
+    expect(dealCategories(5000, () => .249)).toEqual(['easy','easy','easy']);
+    expect(dealCategories(5000, () => .25)).toEqual(['normal','normal','normal']);
+    expect(dealCategories(5000, () => .749)).toEqual(['normal','normal','normal']);
+    expect(dealCategories(5000, () => .75)).toEqual(['hard','hard','hard']);
   });
 
   it('draws actual patterns from their configured category pools', () => {
