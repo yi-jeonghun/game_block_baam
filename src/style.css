@@ -12,3 +12,5 @@ dialog{width:min(90vw,360px);background:#1b2b43;color:#edf7ff;border:1px solid #
 #sound{font-size:18px}
 #sound[aria-pressed="false"]{opacity:.7}
 @media(max-width:360px){.brand{font-size:22px;white-space:nowrap}.tools{gap:4px}.tools button{width:42px}}
+
+.item-bar{display:flex;align-items:center;gap:6px;min-height:30px;flex-shrink:0;padding:0 4px}.item-bar #notice{flex:1;min-width:0;font-size:12px;text-align:left}.item-bar #rotate{flex-shrink:0;min-height:30px;border-radius:8px;padding:4px 8px;font-size:12px;color:#a0b3c8}.item-bar #rotate.charged{border-color:#ffcf75;color:#ffcf75;background:#294959}.item-bar #rotate:disabled{opacity:.55}
