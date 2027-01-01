@@ -1,4 +1,4 @@
-import { difficultyAt, dealPatterns, ITEM_WEIGHTS, MAX_ACTIVE_ITEMS } from './difficulty';
+import { difficultyAt, dealPatterns, ITEM_WEIGHTS, MAX_ACTIVE_ITEMS, BOMB_RADIUS } from './difficulty';
 
 export const RULES = {
   size: 8,
@@ -139,7 +139,7 @@ export class Engine {
         effects.push({type,at,cells:[],board:snapshot(this.board)});continue;
       }
       const targets:Point[]=[];
-      if(type==='bomb') for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++) targets.push({x:at.x+dx,y:at.y+dy});
+      if(type==='bomb') for(let dy=-BOMB_RADIUS;dy<=BOMB_RADIUS;dy++) for(let dx=-BOMB_RADIUS;dx<=BOMB_RADIUS;dx++) targets.push({x:at.x+dx,y:at.y+dy});
       else {const horizontal=this.random()<0.5;for(let i=0;i<RULES.size;i++)targets.push(horizontal?{x:i,y:at.y}:{x:at.x,y:i});}
       clear(targets,type,at);lines();
     }
