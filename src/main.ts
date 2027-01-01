@@ -8,26 +8,36 @@ const W=420,H=535,C=48,BX=18,BY=12,TRAY=423;
 const GRID={x:BX,y:BY,cell:C,size:RULES.size};
 const palette=[0x42b9eb,0xffa64e,0xab82f4,0x3acda8,0xf76c9e,0xe9cd57];
 const engine=new Engine();
-const sound=new SoundEffects();
+const sound=new SoundEffects(()=>updateSoundButton());
 try{engine.best=Number(localStorage.getItem('block-baam.best'))||0;}catch{}
 const $=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const score=$('score'),best=$('best'),notice=$('notice');
 const modal=$<HTMLDialogElement>('modal'), cancel=$<HTMLButtonElement>('modal-cancel'), confirm=$<HTMLButtonElement>('modal-confirm');
 const soundButton=$<HTMLButtonElement>('sound');
 function updateSoundButton(){
-  soundButton.textContent=sound.isEnabled?'🔊':'🔇';
+  soundButton.textContent=!sound.isEnabled?'🔇':sound.isReady?'🔊':'🔈';
   soundButton.setAttribute('aria-pressed',String(sound.isEnabled));
   soundButton.setAttribute('aria-label','Sound effects');
-  soundButton.title=sound.isEnabled?'Sound on':'Sound off';
+  soundButton.title=!sound.isEnabled?'Sound off':sound.isReady?'Sound on':'Tap to enable sound';
 }
 updateSoundButton();
 soundButton.onclick=()=>{
-  sound.setEnabled(!sound.isEnabled);updateSoundButton();
-  if(sound.isEnabled)sound.play('select');
+  if(!sound.isEnabled||!sound.isReady){
+    sound.setEnabled(true);sound.play('select');
+  }else sound.setEnabled(false);
+  updateSoundButton();
 };
-for(const event of ['pointerdown','pointerup','touchend','keydown']){
-  window.addEventListener(event,()=>sound.unlock(),{capture:true,passive:true});
+function unlockSound(event:Event){
+  // Keep the explicit sound-toggle click separate from the global gesture
+  // handler: otherwise it could unlock and immediately mute on the same tap.
+  if(event.target instanceof Node&&soundButton.contains(event.target))return;
+  if(event.type==='pointerdown'&&(event as PointerEvent).pointerType!=='mouse')return;
+  sound.unlock();
 }
+for(const event of ['pointerdown','pointerup','touchend','click','keydown']){
+  window.addEventListener(event,unlockSound,{capture:true,passive:true});
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sound.pause();});
 
 let dialogAction=()=>{};
 function dialog(title:string,body:string,action:string,fn:()=>void,allowCancel=true){
