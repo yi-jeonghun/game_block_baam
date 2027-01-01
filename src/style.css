@@ -20,7 +20,9 @@ body{height:100dvh;min-height:0;-webkit-user-select:none;user-select:none}
 .item-bar button{min-height:48px;padding:5px 10px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;touch-action:none;color:#a0b3c8}
 .item-bar button.charged{border-color:#ffcf75;color:#ffcf75;background:#294959}
 .item-bar button.selected{outline:2px solid #ffcf75;outline-offset:-3px}
+.item-bar button.charged:active:not(:disabled){background:#385c6c}
 .item-bar button:disabled{opacity:.55}
+#keep-state{pointer-events:none}
 #keep-preview{display:grid;gap:1px;flex:none;pointer-events:none}
 #keep-preview:empty{display:none}
 #keep-preview img{display:block;width:100%;height:100%;pointer-events:none}
