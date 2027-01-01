@@ -44,8 +44,8 @@ describe('Block Baam engine',()=>{
   it('refills only when all three pieces have been used',()=>{const e=testEngine();e.place(0,0,0);expect(e.hand[0]).toBeNull();e.place(1,1,0);e.place(2,2,0);expect(e.hand.every(Boolean)).toBe(true);});
   it('spawns a timed box and expires it without deleting the block',()=>{let now=1000;const e=testEngine(()=>0,()=>now);expect(e.place(0,0,0)?.spawned).toBe(true);expect(e.board[0][0]?.chest).toEqual({id:1,expiresAt:21000,durationMs:20000,type:'bomb'});now=21000;expect(e.expire()).toBe(true);expect(e.board[0][0]).toEqual({color:2});});
   it.each([
-    [0, 20000, .25], [1000, 18000, .22], [2000, 16000, .19],
-    [3000, 14000, .16], [4000, 12000, .13], [5000, 10000, .10], [25000, 10000, .10],
+    [0, 20000, .30], [1000, 18000, .27], [2000, 16000, .24],
+    [3000, 14000, .20], [4000, 12000, .16], [5000, 10000, .12], [25000, 10000, .12],
   ])('applies the item chance and duration at score %i', (score,duration,chance)=>{
     const yes=testEngine(()=>chance-.0001);yes.score=score;
     const result=yes.place(0,0,0)!;
