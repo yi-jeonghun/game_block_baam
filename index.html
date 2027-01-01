@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101725">
+<title>Block Baam! — Mystery Block Puzzle</title>
+</head>
+<body>
+<main class="game-shell">
+  <header class="top">
+    <div class="brand"><span>BLOCK</span> <strong>BAAM!</strong></div>
+    <div class="tools"><button id="help" aria-label="How to play">?</button><button id="restart" aria-label="Restart game">↻</button></div>
+  </header>
+  <section class="scores" aria-label="Scores">
+    <div><span>SCORE</span><strong id="score">0</strong></div>
+    <div class="best"><span>BEST</span><strong id="best">0</strong></div>
+  </section>
+  <div id="notice" role="status" aria-live="polite">PLACE. MATCH. BAAM!</div>
+  <div id="game" aria-label="Block Baam game board"></div>
+  <footer>Drag a block to the board · Tap a block to select it</footer>
+  <dialog id="modal"><h2 id="modal-title"></h2><p id="modal-body"></p><div class="actions"><button id="modal-cancel">Keep playing</button><button id="modal-confirm">Play</button></div></dialog>
+</main>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
