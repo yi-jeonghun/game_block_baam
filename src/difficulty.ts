@@ -13,12 +13,12 @@ export type DifficultyTier = {
 };
 
 export const DIFFICULTY_TIERS: readonly DifficultyTier[] = [
-  { minScore: 0,    itemSeconds: 20, itemChance: 30, blockWeights: { easy: 70, normal: 27, hard: 3 }, minEasy: 2, maxHard: 3 },
-  { minScore: 1000, itemSeconds: 18, itemChance: 27, blockWeights: { easy: 60, normal: 33, hard: 7 }, minEasy: 0, maxHard: 2 },
-  { minScore: 2000, itemSeconds: 16, itemChance: 24, blockWeights: { easy: 50, normal: 40, hard: 10 }, minEasy: 0, maxHard: 2 },
-  { minScore: 3000, itemSeconds: 14, itemChance: 20, blockWeights: { easy: 40, normal: 45, hard: 15 }, minEasy: 0, maxHard: 2 },
-  { minScore: 4000, itemSeconds: 12, itemChance: 16, blockWeights: { easy: 30, normal: 50, hard: 20 }, minEasy: 0, maxHard: 2 },
-  { minScore: 5000, itemSeconds: 10, itemChance: 12, blockWeights: { easy: 25, normal: 50, hard: 25 }, minEasy: 0, maxHard: 3 },
+  { minScore: 0,    itemSeconds: 20, itemChance: 30, blockWeights: { easy: 80, normal: 19, hard: 1 }, minEasy: 2, maxHard: 1 },
+  { minScore: 1000, itemSeconds: 18, itemChance: 27, blockWeights: { easy: 75, normal: 23, hard: 2 }, minEasy: 2, maxHard: 1 },
+  { minScore: 2000, itemSeconds: 16, itemChance: 24, blockWeights: { easy: 70, normal: 27, hard: 3 }, minEasy: 2, maxHard: 1 },
+  { minScore: 3000, itemSeconds: 14, itemChance: 20, blockWeights: { easy: 65, normal: 31, hard: 4 }, minEasy: 1, maxHard: 1 },
+  { minScore: 4000, itemSeconds: 12, itemChance: 16, blockWeights: { easy: 60, normal: 34, hard: 6 }, minEasy: 1, maxHard: 1 },
+  { minScore: 5000, itemSeconds: 10, itemChance: 12, blockWeights: { easy: 55, normal: 37, hard: 8 }, minEasy: 1, maxHard: 1 },
 ];
 
 export const MAX_ACTIVE_ITEMS = 2;
