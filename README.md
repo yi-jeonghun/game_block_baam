@@ -14,7 +14,7 @@ npm run preview
 The static build is written to `dist/`. Vite uses a relative base path, so the build can be hosted under a subdirectory (including GitHub Pages). No backend is needed.
 
 ## Gameplay
-- Drag one of three pieces onto the 8×8 board. Alternatively, select a piece and tap its target position.
+- Drag one of three pieces onto the 8×8 board. Alternatively, select a piece and tap its target position. During a valid drag, every row or column that would clear immediately is highlighted with a pulsing glow (static in reduced-motion mode).
 - Clear full rows and columns; the next set is dealt when all three pieces have been placed.
 - Visible item symbols may appear after a successful move, on an occupied cell. Clear the block within its displayed time limit (20 seconds initially, 10 seconds at high scores) to trigger the displayed item. Expiration removes only the item.
 - Bomb clears a 5×5 area (radius in `src/difficulty.ts`), with a shockwave and colored block fragments, gravity animates blocks falling before clearing new lines, and lightning clears a random axis. Unexpired items hit by effects can chain.

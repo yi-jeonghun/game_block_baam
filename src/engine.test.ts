@@ -6,6 +6,41 @@ function almostRow(e:Engine,y:number){for(let x=0;x<7;x++)e.board[y][x]={color:0
 describe('Block Baam engine',()=>{
   it('rejects overlap/out of bounds without consuming a piece',()=>{const e=testEngine();e.board[0][0]={color:1};expect(e.place(0,0,0)).toBeNull();expect(e.place(0,-1,0)).toBeNull();expect(e.hand[0]).toBe(single);expect(e.score).toBe(0);});
   it('clears intersecting rows and columns only once',()=>{const e=testEngine();almostRow(e,7);for(let y=0;y<7;y++)e.board[y][7]={color:1};const r=e.place(0,7,7)!;expect(r.effects[0].cells).toHaveLength(15);expect(e.board.flat().filter(Boolean)).toHaveLength(0);expect(e.score).toBe(360);});
+  it('previews a complete row including the proposed block without changing any game state',()=>{
+    let calls=0;const e=testEngine(()=>{calls++;return .99});almostRow(e,4);
+    e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};
+    const before=JSON.stringify({board:e.board,hand:e.hand,score:e.score,best:e.best,keep:e.keepCredits,rotate:e.rotateCredits});
+    const used=calls,preview=e.previewLines(single,7,4);
+    expect(preview.count).toBe(1);expect(preview.cells).toEqual(Array.from({length:8},(_,x)=>({x,y:4})));
+    expect(e.previewLines(single,7,4)).toEqual(preview);
+    expect(JSON.stringify({board:e.board,hand:e.hand,score:e.score,best:e.best,keep:e.keepCredits,rotate:e.rotateCredits})).toBe(before);
+    expect(calls).toBe(used);
+    expect(e.place(0,7,4)?.effects[0].cells).toEqual(preview.cells);
+  });
+  it('previews intersecting row and column without counting their crossing twice',()=>{
+    const e=testEngine();almostRow(e,7);for(let y=0;y<7;y++)e.board[y][7]={color:1};
+    const preview=e.previewLines(single,7,7);
+    expect(preview.count).toBe(2);expect(preview.cells).toHaveLength(15);
+    expect(new Set(preview.cells.map(c=>c.x+','+c.y)).size).toBe(15);
+    expect(e.place(0,7,7)?.effects[0].cells).toEqual(preview.cells);
+  });
+  it('shows nothing for invalid, overlapping, or valid non-clearing placements',()=>{
+    const e=testEngine();almostRow(e,4);
+    for(const [x,y] of [[-1,0],[8,4],[3,4],[7,5],[2,2]]){
+      expect(e.previewLines(single,x,y)).toEqual({count:0,cells:[]});
+    }
+    e.over=true;expect(e.previewLines(single,7,4)).toEqual({count:0,cells:[]});
+  });
+  it('previews lines using the current held and rotated piece, without spending its charge',()=>{
+    const e=testEngine();almostRow(e,4);almostRow(e,5);
+    e.kept={color:1,cells:[{x:0,y:0},{x:1,y:0}]};e.rotateCredits=1;
+    expect(e.rotate(KEEP_SLOT)).toBe(true);
+    const preview=e.previewLines(e.pieceAt(KEEP_SLOT)!,7,4);
+    expect(preview.count).toBe(2);expect(preview.cells).toHaveLength(16);
+    expect(e.rotateCredits).toBe(1);expect(e.kept).not.toBeNull();
+    expect(e.place(KEEP_SLOT,7,4)?.effects[0].cells).toEqual(preview.cells);
+    expect(e.rotateCredits).toBe(0);
+  });
   it('refills only when all three pieces have been used',()=>{const e=testEngine();e.place(0,0,0);expect(e.hand[0]).toBeNull();e.place(1,1,0);e.place(2,2,0);expect(e.hand.every(Boolean)).toBe(true);});
   it('spawns a timed box and expires it without deleting the block',()=>{let now=1000;const e=testEngine(()=>0,()=>now);expect(e.place(0,0,0)?.spawned).toBe(true);expect(e.board[0][0]?.chest).toEqual({id:1,expiresAt:21000,durationMs:20000,type:'bomb'});now=21000;expect(e.expire()).toBe(true);expect(e.board[0][0]).toEqual({color:2});});
   it.each([
