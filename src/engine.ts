@@ -158,7 +158,14 @@ export class Engine {
       }
       const targets:Point[]=[];
       if(type==='bomb') for(let dy=-BOMB_RADIUS;dy<=BOMB_RADIUS;dy++) for(let dx=-BOMB_RADIUS;dx<=BOMB_RADIUS;dx++) targets.push({x:at.x+dx,y:at.y+dy});
-      else {const horizontal=this.random()<0.5;for(let i=0;i<RULES.size;i++)targets.push(horizontal?{x:i,y:at.y}:{x:at.x,y:i});}
+      else if(type==='lightning'){
+        // Strike the entire row AND column through the item. Include the
+        // intersection only once, even when triggered by another item.
+        for(let i=0;i<RULES.size;i++){
+          targets.push({x:i,y:at.y});
+          if(i!==at.y)targets.push({x:at.x,y:i});
+        }
+      }
       clear(targets,type,at);lines();
     }
     let spawned=false, spawnedDurationMs: number|undefined;

@@ -97,7 +97,50 @@ describe('Block Baam engine',()=>{
     expect(e.keepCredits).toBe(1);expect(e.board[3][0]).not.toBeNull();
   });
   it('gravity preserves active boxes, compacts columns and clears new lines',()=>{const e=testEngine(()=>.6);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'gravity'};for(let x=0;x<8;x++)e.board[x%3][x]={color:2};e.board[0][0]!.chest={id:2,expiresAt:3000,durationMs:20000,type:'gravity'};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toContain('gravity');expect(e.board.flat().filter(Boolean)).toHaveLength(0);});
-  it('lightning triggers and removes another line',()=>{const e=testEngine(()=>.9);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'lightning'};e.board[0][2]={color:0};expect(e.place(0,7,4)?.effects.map(e=>e.type)).toEqual(['line','lightning']);expect(e.board[0][2]).toBeNull();});
+  it('lightning always strikes across a cleared row, including both sides of the item',()=>{
+    const e=testEngine(()=>.1);almostRow(e,4);
+    e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'lightning'};
+    e.board[0][2]={color:0};e.board[7][2]={color:1};e.board[0][3]={color:2};
+    const move=e.place(0,7,4)!;
+    expect(move.effects.map(e=>e.type)).toEqual(['line','lightning']);
+    expect(move.effects[1].cells).toEqual([{x:2,y:0},{x:2,y:7}]);
+    expect(e.board[0][2]).toBeNull();expect(e.board[7][2]).toBeNull();expect(e.board[0][3]).not.toBeNull();
+  });
+  it('lightning always strikes across a cleared column',()=>{
+    const e=testEngine(()=>.99);
+    for(let y=0;y<7;y++)e.board[y][3]={color:1};
+    e.board[2][3]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'lightning'};
+    e.board[2][0]={color:0};e.board[2][7]={color:1};e.board[3][0]={color:2};
+    const move=e.place(0,3,7)!;
+    expect(move.effects.map(e=>e.type)).toEqual(['line','lightning']);
+    expect(move.effects[1].cells).toEqual([{x:0,y:2},{x:7,y:2}]);
+    expect(e.board[2][0]).toBeNull();expect(e.board[2][7]).toBeNull();expect(e.board[3][0]).not.toBeNull();
+  });
+  it('chain-triggered lightning clears both axes once, preserves other cells and chains another item',()=>{
+    const e=testEngine(()=>.99);almostRow(e,1);
+    e.board[1][1]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};
+    e.board[3][3]={color:0,chest:{id:2,expiresAt:2000,durationMs:20000,type:'lightning'}};
+    e.board[3][7]={color:1,chest:{id:3,expiresAt:2000,durationMs:20000,type:'keep'}};
+    e.board[7][3]={color:2};e.board[7][7]={color:3};
+    const move=e.place(0,7,1)!;
+    expect(move.effects.map(e=>e.type)).toEqual(['line','bomb','lightning','keep']);
+    expect(move.effects[2].cells).toEqual([{x:7,y:3},{x:3,y:7}]);
+    expect(e.board[3][7]).toBeNull();expect(e.board[7][3]).toBeNull();expect(e.board[7][7]).toEqual({color:3});
+    expect(move.chests).toBe(3);expect(move.gained).toBe(220);expect(e.keepCredits).toBe(1);
+  });
+  it('records lightning even when crossing lines already removed both axes',()=>{
+    const e=testEngine(()=>.99);almostRow(e,4);
+    // A diagonal two-cell gap filled by an L piece: the item is at the
+    // intersection, while the new piece completes both axes.
+    e.board[4][7]={color:0,chest:{id:1,expiresAt:2000,durationMs:20000,type:'lightning'}};
+    e.board[4][6]=null;
+    for(let y=0;y<7;y++)if(y!==5&&y!==4)e.board[y][7]={color:1};
+    e.board[7][7]={color:1};
+    e.hand[0]={color:2,cells:[{x:0,y:0},{x:0,y:1},{x:1,y:1}]};
+    const move=e.place(0,6,4)!;
+    expect(move.effects.map(e=>e.type)).toEqual(['line','lightning']);
+    expect(move.effects[1].cells).toEqual([]);
+  });
   it('determines the visible item type at spawn and never rerolls it at clearing',()=>{
     let random=0;const e=testEngine(()=>random);e.place(0,0,0);expect(e.board[0][0]?.chest?.type).toBe('bomb');
     random=.99;for(let x=1;x<7;x++)e.board[0][x]={color:0};
