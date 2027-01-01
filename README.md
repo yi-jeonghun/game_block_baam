@@ -1,5 +1,29 @@
 # Block Baam!
 
-Place. Match. BAAM!
+**Place. Match. BAAM!** A mobile-first original block puzzle prototype.
 
-Mobile-first mystery block puzzle.
+## Run locally
+Requires Node.js 20+.
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+npm run preview
+```
+The static build is written to `dist/`. Vite uses a relative base path, so the build can be hosted under a subdirectory (including GitHub Pages). No backend is needed.
+
+## Gameplay
+- Drag one of three pieces onto the 8×8 board. Alternatively, select a piece and tap its target position.
+- Clear full rows and columns; the next set is dealt when all three pieces have been placed.
+- Mystery boxes may appear after a successful move, on an occupied cell. Clear it within ten seconds to trigger its effect immediately. Expiration removes only the box.
+- Bomb clears the occupied cells in a 3×3 area, gravity compacts columns and resolves new lines, lightning clears one randomly chosen axis through the box. Unexpired boxes hit by effects can chain.
+- The board starts empty. The run ends when no remaining piece fits. Best score is persisted locally where browser storage is available.
+
+## Structure
+- `src/engine.ts` — pure TypeScript rules; injected clock and random source for testing. Initial tuning values live in RULES.
+- `src/main.ts` — Phaser rendering, mobile touch input, HUD and visual effects.
+- `src/style.css` — mobile portrait-first layout.
+- `src/engine.test.ts` — unit tests for core mechanics.
+
+Prototype tuning: 10% chance per successful move, max 2 active boxes, 10-second lifetime, 50/30/20 item weights. These are starting points, not validated balance. Item effects resolve atomically before visual highlights; gravity currently moves blocks immediately. No sound, monetization, online rankings, or final artwork yet. GitHub Pages deployment is not configured in this prototype.
