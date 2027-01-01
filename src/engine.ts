@@ -10,6 +10,7 @@ export type Chest = { id: number; expiresAt: number; durationMs: number; type: I
 export type Cell = { color: number; chest?: Chest };
 export type Piece = { cells: Point[]; color: number };
 export type Board = (Cell | null)[][];
+export type LinePreview = { cells: Point[]; count: number };
 export type Fall = { from: Point; to: Point; cell: Cell };
 export type Effect = { type: Item | 'line'; at: Point; cells: Point[]; board: Board; falls?: Fall[] };
 export type Move = { effects: Effect[]; initialBoard: Board; gained: number; chests: number; spawned: boolean; spawnedDurationMs?: number };
@@ -73,12 +74,29 @@ export class Engine {
     return this.keepCredits>0&&!this.kept&&this.hand.filter(Boolean).length===1;
   }
   expire(now=this.now()) { let changed=false; for(const row of this.board) for(const cell of row) if(cell?.chest && cell.chest.expiresAt<=now) {delete cell.chest;changed=true;} return changed; }
-  private fullLines() {
-    const rows=this.board.map((r,i)=>r.every(Boolean)?i:-1).filter(i=>i>=0);
-    const cols=this.board[0].map((_,x)=>this.board.every(r=>r[x])?x:-1).filter(i=>i>=0);
-    const cells:Point[]=[];
-    for(let y=0;y<8;y++) for(let x=0;x<8;x++) if(rows.includes(y)||cols.includes(x)) cells.push({x,y});
-    return {cells, count:rows.length+cols.length};
+  // One line detector serves both the read-only preview and real clearing.
+  private fullLines(occupied=(x:number,y:number)=>!!this.board[y][x]):LinePreview {
+    const rows:number[]=[],cols:number[]=[],cells:Point[]=[];
+    for(let i=0;i<RULES.size;i++){
+      let row=true,col=true;
+      for(let j=0;j<RULES.size;j++){
+        if(row&&!occupied(j,i))row=false;
+        if(col&&!occupied(i,j))col=false;
+        if(!row&&!col)break;
+      }
+      if(row)rows.push(i);if(col)cols.push(i);
+    }
+    for(let y=0;y<RULES.size;y++)for(let x=0;x<RULES.size;x++){
+      if(rows.includes(y)||cols.includes(x))cells.push({x,y});
+    }
+    return {cells,count:rows.length+cols.length};
+  }
+  /** Predict only the immediately completed rows/columns, without changing
+   * board, items, timers, score, hand, rotations, or the random sequence. */
+  previewLines(p:Piece,x:number,y:number):LinePreview {
+    if(this.over||!this.canPlace(p,x,y))return {cells:[],count:0};
+    const added=new Set(p.cells.map(c=>(y+c.y)*RULES.size+x+c.x));
+    return this.fullLines((cx,cy)=>!!this.board[cy][cx]||added.has(cy*RULES.size+cx));
   }
   private item():Item {
     let n=this.random()*100;
