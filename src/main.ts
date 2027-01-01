@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { Engine, RULES, KEEP_SLOT, bounds, type Piece, type Point, type Move, type Board, type Cell, type Item, type Effect } from './engine';
 import { snapAnchor, touchDragAnchor, TOUCH_DRAG } from './drag';
 import { SoundEffects } from './sound';
+import { trackPowerPress, isPowerTap, isNonPointerClick, type PowerPress } from './power-input';
 import { createTile, TILE_COLORS } from './tiles';
 import './style.css';
 
@@ -71,8 +72,7 @@ class Puzzle extends Phaser.Scene{
   private tileCount=0;
   private tileUrls:string[]=[];
   private keepPreviewKey='';
-  private keepDrag:{id:number;x:number;y:number;moved:boolean;touch:boolean}|null=null;
-  private skipKeepClick=false;
+  private powerPress:(PowerPress&{button:'keep'|'rotate';held:boolean})|null=null;
   private displayBoard:Board|null=null;
   private effectObjects:Phaser.GameObjects.GameObject[]=[];
   private busy=false;
@@ -94,7 +94,7 @@ class Puzzle extends Phaser.Scene{
     this.input.on('pointerdown',this.down,this);
     this.input.on('pointermove',this.move,this);
     this.input.on('pointerup',this.up,this);
-    this.input.on('pointerupoutside',this.abort,this);
+    this.input.on('pointerupoutside',(p:Phaser.Input.Pointer)=>{if(this.drag?.id===p.id)this.abort();});
     this.game.canvas.addEventListener('pointercancel',()=>this.abort());
     this.game.canvas.addEventListener('touchcancel',()=>this.abort());
     this.game.canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -102,7 +102,7 @@ class Puzzle extends Phaser.Scene{
     // Rendering is demand-driven. Input callbacks run independently of the
     // Phaser frame loop, so paint() can request a frame even while it sleeps.
     this.game.events.on(Phaser.Core.Events.POST_RENDER,()=>{
-      if(document.hidden||(!this.drag&&!this.keepDrag&&!this.busy))this.game.loop.sleep();
+      if(document.hidden||(!this.drag&&!this.powerPress&&!this.busy))this.game.loop.sleep();
     });
     const refresh=()=>{if(!document.hidden){engine.expire();this.paint();}};
     document.addEventListener('visibilitychange',()=>{
@@ -119,23 +119,17 @@ class Puzzle extends Phaser.Scene{
     this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
     $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it. Completed lines glow while you drag a piece into place.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
-    keepButton.onclick=()=>{
-      if(this.skipKeepClick){this.skipKeepClick=false;return;}
-      if(this.busy||modal.open||engine.over||this.drag)return;
-      if(engine.kept){this.select(KEEP_SLOT);this.paint();}
-      else if(engine.canKeep(this.selected))this.store(this.selected);
-      else if(engine.keepCredits)announce('SELECT A BLOCK TO KEEP');
-    };
-    keepButton.addEventListener('pointerdown',e=>this.keepDown(e));
-    keepButton.addEventListener('pointermove',e=>this.keepMove(e));
-    keepButton.addEventListener('pointerup',e=>this.keepUp(e));
-    keepButton.addEventListener('pointercancel',e=>{if(this.keepDrag?.id===e.pointerId)this.abort();});
-    keepButton.addEventListener('lostpointercapture',e=>{if(this.keepDrag?.id===e.pointerId)this.abort();});
-    rotateButton.onclick=()=>{
-      if(this.busy||modal.open||engine.over||this.drag||this.keepDrag)return;
-      if(this.selected<0||!engine.pieceAt(this.selected)){announce('SELECT A BLOCK TO ROTATE');return;}
-      if(engine.rotate(this.selected)){sound.play('select');this.hover=null;this.paint();}
-    };
+    for(const [type,button] of [['keep',keepButton],['rotate',rotateButton]] as const){
+      button.addEventListener('pointerdown',e=>this.powerDown(type,button,e));
+      button.addEventListener('pointermove',e=>this.powerMove(type,e));
+      button.addEventListener('pointerup',e=>this.powerUp(type,button,e));
+      for(const event of ['pointercancel','lostpointercapture'] as const){
+        button.addEventListener(event,e=>{if(this.powerPress?.button===type&&this.powerPress.id===e.pointerId)this.abort();});
+      }
+      // Mouse/touch/pen already activate on pointerup. Keep semantic button
+      // activation available to keyboard and assistive technology.
+      button.onclick=e=>{if(isNonPointerClick(e))this.activatePower(type);};
+    }
     hud();this.paint();
   }
   private wake(){
@@ -163,7 +157,7 @@ class Puzzle extends Phaser.Scene{
     },Math.max(0,Math.min(125,next)));
   }
   private restart(){this.time.removeAllEvents();this.tweens.killAll();this.effectObjects.forEach(o=>o.destroy());this.effectObjects=[];this.busy=false;this.displayBoard=null;engine.reset();clearTimeout(this.chestTimer);this.chestTimer=undefined;this.abort();this.selected=-1;hud();announce('PLACE. MATCH. BAAM!');this.paint();}
-  private abort(){this.drag=null;this.keepDrag=null;this.hover=null;if(this.art)this.paint();}
+  private abort(){this.drag=null;this.powerPress=null;this.hover=null;if(this.art)this.paint();}
   private slotAt(x:number,y:number){const i=Math.floor((x-SLOT_X)/SLOT_W);return y>=TRAY&&y<=H&&i>=0&&i<3?i:-1;}
   private dragAnchor(piece:Piece,drag:{startX:number;startY:number},p:Phaser.Input.Pointer):Point|null{
     const current={x:p.x,y:p.y};
@@ -173,12 +167,28 @@ class Puzzle extends Phaser.Scene{
     if(this.selected!==slot){engine.cancelRotation();sound.play('select');}
     this.selected=slot;
   }
-  private keepDown(e:PointerEvent){
-    this.skipKeepClick=false;
-    if(!engine.kept||this.busy||modal.open||engine.over||this.drag||this.keepDrag||e.button!==0)return;
-    this.select(KEEP_SLOT);
-    this.keepDrag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,touch:e.pointerType==='touch'};
-    keepButton.setPointerCapture(e.pointerId);this.paint();
+  private activatePower(type:'keep'|'rotate'){
+    if(this.busy||modal.open||engine.over||this.drag||this.powerPress)return;
+    if(type==='keep'){
+      if(engine.kept){this.select(KEEP_SLOT);this.paint();}
+      else if(engine.canKeep(this.selected))this.store(this.selected);
+      else if(engine.keepCredits)announce('SELECT A BLOCK TO KEEP');
+    }else{
+      if(!engine.rotateCredits)return;
+      if(this.selected<0||!engine.pieceAt(this.selected)){announce('SELECT A BLOCK TO ROTATE');return;}
+      if(engine.rotate(this.selected)){sound.play('select');this.hover=null;this.paint();}
+    }
+  }
+  private powerDown(type:'keep'|'rotate',button:HTMLButtonElement,e:PointerEvent){
+    if(!e.isPrimary||e.button!==0||button.disabled||this.busy||modal.open||engine.over||this.powerPress)return;
+    // A new primary press of the same input type means the previous
+    // canvas gesture ended, even if the browser missed its release.
+    if(this.drag){
+      if(this.touch!==(e.pointerType==='touch'))return;
+      this.abort();
+    }
+    this.powerPress={button:type,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false,held:type==='keep'&&!!engine.kept};
+    button.setPointerCapture(e.pointerId);
   }
   private keepAnchor(e:PointerEvent,piece:Piece):Point|null{
     const r=this.game.canvas.getBoundingClientRect();
@@ -187,27 +197,35 @@ class Puzzle extends Phaser.Scene{
     const a=snapAnchor(piece,{x,y},GRID),{w,h}=bounds(piece);
     return {x:Math.max(0,Math.min(8-w,a.x)),y:Math.max(0,Math.min(8-h,a.y))};
   }
-  private keepMove(e:PointerEvent){
-    const d=this.keepDrag,p=engine.pieceAt(KEEP_SLOT);
-    if(!d||d.id!==e.pointerId||!p)return;
-    if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>6)d.moved=true;
-    if(!d.moved)return;
-    const next=this.keepAnchor(e,p);
-    if(next?.x===this.hover?.x&&next?.y===this.hover?.y)return;
+  private powerMove(type:'keep'|'rotate',e:PointerEvent){
+    const d=this.powerPress;
+    if(!d||d.button!==type||!trackPowerPress(d,e)||!d.moved||!d.held)return;
+    const p=engine.pieceAt(KEEP_SLOT);
+    if(!p)return;
+    const changed=this.selected!==KEEP_SLOT;
+    this.select(KEEP_SLOT);
+    const next=this.keepAnchor(e,engine.pieceAt(KEEP_SLOT)??p);
+    if(!changed&&next?.x===this.hover?.x&&next?.y===this.hover?.y)return;
     this.hover=next;this.paint();
   }
-  private keepUp(e:PointerEvent){
-    const d=this.keepDrag,p=engine.pieceAt(KEEP_SLOT);
-    if(!d||d.id!==e.pointerId)return;
-    this.keepDrag=null;this.hover=null;
-    if(d.moved){
-      this.skipKeepClick=true;
-      const a=p&&this.keepAnchor(e,p);
-      if(a)this.commit(KEEP_SLOT,a);else this.paint();
-    }else this.paint();
+  private powerUp(type:'keep'|'rotate',button:HTMLButtonElement,e:PointerEvent){
+    const d=this.powerPress;
+    if(!d||d.button!==type||d.id!==e.pointerId)return;
+    const tap=isPowerTap(d,e,button.getBoundingClientRect());
+    this.powerPress=null;
+    if(tap){this.activatePower(type);return;}
+    if(d.held&&d.moved){
+      this.hover=null;
+      if(!this.busy&&!modal.open&&!engine.over&&engine.kept){
+        this.select(KEEP_SLOT);
+        const p=engine.pieceAt(KEEP_SLOT),a=p&&this.keepAnchor(e,p);
+        if(a){this.commit(KEEP_SLOT,a);return;}
+      }
+      this.paint();
+    }
   }
   private down(p:Phaser.Input.Pointer){
-    if(modal.open||engine.over||this.drag||this.keepDrag||this.busy)return;
+    if(p.downElement!==this.game.canvas||modal.open||engine.over||this.drag||this.powerPress||this.busy)return;
     const slot=this.slotAt(p.x,p.y);
     if(slot>=0&&engine.pieceAt(slot)){
       this.select(slot);this.touch=!!p.wasTouch;
@@ -356,12 +374,14 @@ class Puzzle extends Phaser.Scene{
   }
   private updateKeep(){
     const p=engine.pieceAt(KEEP_SLOT),available=!!p||engine.keepCredits>0;
-    keepButton.disabled=this.busy||engine.over||!available;
+    const disabled=this.busy||engine.over||!available;
+    if(keepButton.disabled!==disabled)keepButton.disabled=disabled;
     keepButton.classList.toggle('charged',available);
     keepButton.classList.toggle('selected',this.selected===KEEP_SLOT&&!!p);
     keepButton.setAttribute('aria-pressed',String(this.selected===KEEP_SLOT&&!!p));
     keepButton.setAttribute('aria-label',p?'Select or drag kept block':engine.keepCredits?'Keep selected block':'KEEP locked');
-    keepState.textContent=p?'KEEP'+(engine.keepCredits?' +'+engine.keepCredits:''):engine.keepCredits?'🔖 KEEP ×'+engine.keepCredits:'KEEP · LOCKED';
+    const label=p?'KEEP'+(engine.keepCredits?' +'+engine.keepCredits:''):engine.keepCredits?'🔖 KEEP ×'+engine.keepCredits:'KEEP · LOCKED';
+    if(keepState.textContent!==label)keepState.textContent=label;
     const key=p?JSON.stringify(p):'empty';
     if(key===this.keepPreviewKey)return;
     this.keepPreviewKey=key;keepPreview.replaceChildren();
@@ -395,8 +415,10 @@ class Puzzle extends Phaser.Scene{
       for(const c of p.cells)this.tile(x+(w-pw*size)/2+c.x*size+1,TRAY+(TRAY_H-h*size)/2+c.y*size+1,size-2,p.color,this.drag?.slot===i&&this.drag.moved?.34:1);
     }
     this.updateKeep();
-    rotateButton.textContent='↻ ROTATE '+engine.rotateCredits;
-    rotateButton.disabled=this.busy||!engine.rotateCredits||engine.over;
+    const rotateLabel='↻ ROTATE '+engine.rotateCredits;
+    if(rotateButton.textContent!==rotateLabel)rotateButton.textContent=rotateLabel;
+    const rotateDisabled=this.busy||!engine.rotateCredits||engine.over;
+    if(rotateButton.disabled!==rotateDisabled)rotateButton.disabled=rotateDisabled;
     rotateButton.classList.toggle('charged',engine.rotateCredits>0);
     if(this.hover&&this.selected>=0){
       const p=engine.pieceAt(this.selected);if(p){
