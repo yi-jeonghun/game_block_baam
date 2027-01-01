@@ -1,20 +1,20 @@
+import { difficultyAt, dealPatterns, ITEM_WEIGHTS, MAX_ACTIVE_ITEMS } from './difficulty';
+
 export const RULES = {
-  size: 8, chestChance: 0.1, chestDurationMs: 10_000, maxChests: 2,
-  itemWeights: { bomb: 35, gravity: 25, lightning: 15, keep: 15, rotate: 10 },
+  size: 8,
   cellPoints: 10, linePoints: 100,
 } as const;
-export type Item = keyof typeof RULES.itemWeights;
+export type Item = keyof typeof ITEM_WEIGHTS;
 export type Point = { x: number; y: number };
-export type Chest = { id: number; expiresAt: number; type: Item };
+export type Chest = { id: number; expiresAt: number; durationMs: number; type: Item };
 export type Cell = { color: number; chest?: Chest };
 export type Piece = { cells: Point[]; color: number };
 export type Board = (Cell | null)[][];
 export type Fall = { from: Point; to: Point; cell: Cell };
 export type Effect = { type: Item | 'line'; at: Point; cells: Point[]; board: Board; falls?: Fall[] };
-export type Move = { effects: Effect[]; initialBoard: Board; gained: number; chests: number; spawned: boolean };
+export type Move = { effects: Effect[]; initialBoard: Board; gained: number; chests: number; spawned: boolean; spawnedDurationMs?: number };
 export const KEEP_SLOT = 3;
 const pattern = (s: string): Point[] => s.split('/').flatMap((r,y) => [...r].flatMap((c,x) => c === '#' ? [{x,y}] : []));
-const SHAPES = ['#','##','###','####','#####','#/#','#/#/#','#/#/#/#','##/##','###/###','##/##/##','###/###/###','##/#.','##/.#','#./##','.#/##','###/.#.','.#/##/.#','.#./###','##/#./#.','##/.#/.#','###/#..','###/..#','#./##/.#','.##/##.'].map(pattern);
 export const emptyBoard = (): Board => Array.from({length:RULES.size},()=>Array<Cell|null>(RULES.size).fill(null));
 export const inside = (x:number,y:number) => x>=0 && y>=0 && x<RULES.size && y<RULES.size;
 export const bounds = (p:Piece) => ({w: Math.max(...p.cells.map(c=>c.x))+1,h:Math.max(...p.cells.map(c=>c.y))+1});
@@ -39,7 +39,7 @@ export class Engine {
     this.kept=null;this.keepCredits=0;this.rotateCredits=0;this.rotation=null;this.refill();
   }
   private pick<T>(xs:readonly T[]):T { return xs[Math.min(xs.length-1, Math.floor(this.random()*xs.length))]; }
-  private refill() { this.hand = Array.from({length:3},()=>({cells:this.pick(SHAPES).map(c=>({...c})),color:Math.floor(this.random()*6)})); }
+  private refill() { this.hand = dealPatterns(this.score,this.random).map(shape=>({cells:pattern(shape),color:Math.floor(this.random()*6)})); }
   private original(slot:number) {return slot===KEEP_SLOT?this.kept:this.hand[slot]??null;}
   pieceAt(slot:number) {return this.rotation?.slot===slot?this.rotation.piece:this.original(slot);}
   cancelRotation(){this.rotation=null;}
@@ -82,7 +82,7 @@ export class Engine {
   }
   private item():Item {
     let n=this.random()*100;
-    for(const [type,weight] of Object.entries(RULES.itemWeights) as [Item,number][]){
+    for(const [type,weight] of Object.entries(ITEM_WEIGHTS) as [Item,number][]){
       n-=weight;if(n<0)return type;
     }
     return 'rotate';
@@ -143,14 +143,17 @@ export class Engine {
       else {const horizontal=this.random()<0.5;for(let i=0;i<RULES.size;i++)targets.push(horizontal?{x:i,y:at.y}:{x:at.x,y:i});}
       clear(targets,type,at);lines();
     }
-    let spawned=false;
+    let spawned=false, spawnedDurationMs: number|undefined;
+    // Use the score after the complete move, including all line and item combos.
+    const difficulty=difficultyAt(this.score);
     const occupied:Cell[]=this.board.flat().filter((c):c is Cell=>c!==null);
     const available=occupied.filter(c=>!c.chest);
-    if(available.length&&occupied.filter(c=>c.chest).length<RULES.maxChests&&this.random()<RULES.chestChance){
-      this.pick(available).chest={id:this.nextChest++,expiresAt:now+RULES.chestDurationMs,type:this.item()};spawned=true;
+    if(available.length&&occupied.filter(c=>c.chest).length<MAX_ACTIVE_ITEMS&&this.random()<difficulty.itemChance/100){
+      spawnedDurationMs=difficulty.itemSeconds*1000;
+      this.pick(available).chest={id:this.nextChest++,expiresAt:now+spawnedDurationMs,durationMs:spawnedDurationMs,type:this.item()};spawned=true;
     }
     if(this.hand.every(p=>!p)) this.refill();
     this.over=!this.hasMove();this.best=Math.max(this.best,this.score);
-    return {effects,initialBoard,gained:this.score-start,chests,spawned};
+    return {effects,initialBoard,gained:this.score-start,chests,spawned,spawnedDurationMs};
   }
 }

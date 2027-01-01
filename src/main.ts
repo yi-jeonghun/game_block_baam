@@ -97,7 +97,7 @@ class Puzzle extends Phaser.Scene{
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>this.wake()).observe($('game'));
     this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
-    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nItem symbols disappear after 10 seconds. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece and tap KEEP, or drag it into KEEP. Retrieve it like any other piece. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
+    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece and tap KEEP, or drag it into KEEP. Retrieve it like any other piece. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
     rotateButton.onclick=()=>{
       if(this.busy||modal.open||engine.over)return;
       if(this.selected<0||!engine.pieceAt(this.selected)){announce('SELECT A BLOCK TO ROTATE');return;}
@@ -191,7 +191,7 @@ class Puzzle extends Phaser.Scene{
   }
   private endMove(result:Move){
     this.displayBoard=null;this.busy=false;this.paint();
-    if(result.spawned){sound.play('spawn');if(!result.effects.length)announce('ITEM!  10s');}
+    if(result.spawnedDurationMs!==undefined){sound.play('spawn');if(!result.effects.length)announce('ITEM!  '+(result.spawnedDurationMs/1000)+'s');}
     if(!result.effects.length&&!result.spawned)announce('+'+result.gained);
     if(result.chests>1)announce('MEGA BAAM! ×'+result.chests);
     this.finishGameOver();
@@ -270,7 +270,7 @@ class Puzzle extends Phaser.Scene{
     this.icon(g,item.type,px+22,py+19,left<3000&&Math.floor(now/250)%2===0?.55:1);
     g.fillStyle(0x1b1722);g.fillRoundedRect(px+5,py+35,34,5,2);
     g.fillStyle(left<3000?0xff655e:0xffe17e);
-    g.fillRoundedRect(px+5,py+35,34*Math.min(1,left/RULES.chestDurationMs),5,2);
+    g.fillRoundedRect(px+5,py+35,34*Math.min(1,left/item.durationMs),5,2);
   }
   private paint(){
     engine.expire();
