@@ -1,13 +1,14 @@
 :root{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#ecf6ff;background:#101725;color-scheme:dark; font-synthesis:none;--gold:#ffcb65}
 *{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 15%,#253a52 0%,#101725 65%);overscroll-behavior-y:none}
-.game-shell{width:min(100%,450px);height:min(100dvh,710px);display:flex;flex-direction:column;padding:max(12px,env(safe-area-inset-top)) 12px max(8px,env(safe-area-inset-bottom));gap:8px;overflow:hidden}
+.game-shell{width:min(100%,450px);height:100dvh;max-height:820px;display:flex;flex-direction:column;justify-content:center;padding:max(6px,env(safe-area-inset-top)) max(4px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));gap:5px;overflow:hidden}
 .top{display:flex;align-items:center;justify-content:space-between;padding:0 4px}.brand{font-size:clamp(25px,7.5vw,34px);font-weight:1000;letter-spacing:-1.8px;line-height:1.15;transform:skew(-6deg);text-shadow:0 3px #0b425e}.brand span{color:#9ee8ff}.brand strong{color:var(--gold);text-shadow:0 3px #8b4d1e}.tools{display:flex;gap:7px}button{font:inherit;font-weight:800;cursor:pointer;border:1px solid #42516b;color:#eaf5ff;background:#26364c;border-radius:12px;min-height:44px;padding:9px 14px;touch-action:manipulation}.tools button{width:44px;padding:0;font-size:23px}button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 .scores{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 4px}.scores div{background:#1b293c;border:1px solid #324863;border-radius:15px;padding:7px 15px;display:flex;justify-content:space-between;align-items:center;min-height:50px}.scores span{font-size:11px;font-weight:800;letter-spacing:1.2px;color:#9bb2c9}.scores strong{font-size:25px;font-variant-numeric:tabular-nums}.scores .best strong{color:var(--gold)}
 #notice{height:23px;text-align:center;color:#ffcf7d;font-weight:900;font-size:14px;letter-spacing:.5px;line-height:23px;flex-shrink:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#game{min-height:0;flex:1;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}#game canvas{display:block;touch-action:none;max-width:100%;max-height:100%}footer{text-align:center;font-size:11px;line-height:1.3;color:#9eafc3;flex-shrink:0}
+#game{min-height:0;flex:0 1 auto;width:100%;aspect-ratio:402/508;position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}#game canvas{display:block;touch-action:none;max-width:100%;max-height:100%}footer{text-align:center;font-size:11px;line-height:1.3;color:#9eafc3;flex-shrink:0}
 dialog{width:min(90vw,360px);background:#1b2b43;color:#edf7ff;border:1px solid #546c87;border-radius:20px;padding:24px;box-shadow:0 18px 80px #0009}dialog::backdrop{background:#080f1bc9}dialog h2{margin:0 0 12px;color:var(--gold);font-size:24px}dialog p{line-height:1.6;white-space:pre-line;color:#c8d8e8}.actions{display:flex;gap:8px}.actions button{flex:1}.actions button:last-child{background:var(--gold);color:#1c2431;border-color:var(--gold)}
-@media(min-width:600px){.game-shell{border:1px solid #394c64;border-radius:27px;padding:20px 16px;background:#142033;box-shadow:0 20px 90px #0005}}
-@media(max-height:600px){.game-shell{gap:3px;padding-top:4px;padding-bottom:3px}.scores div{min-height:36px;padding:3px 12px}.scores strong{font-size:19px}footer{font-size:10px}}
+@media(min-width:600px){.game-shell{height:min(100dvh,790px);border:1px solid #394c64;border-radius:27px;padding:20px 16px;background:#142033;box-shadow:0 20px 90px #0005}}
+@media(max-height:700px){.game-shell{gap:3px;padding-top:max(4px,env(safe-area-inset-top));padding-bottom:max(3px,env(safe-area-inset-bottom))}.scores div{min-height:40px;padding:3px 12px}.scores strong{font-size:21px}.item-bar button{min-height:40px}#notice{height:20px;line-height:20px}footer{font-size:10px}}
+@media(max-height:600px){.tools button{min-height:38px;height:38px}.scores div{min-height:36px}.scores strong{font-size:19px}}
 
 #sound{font-size:18px}
 #sound[aria-pressed="false"]{opacity:.7}
@@ -25,4 +26,5 @@ body{height:100dvh;min-height:0;-webkit-user-select:none;user-select:none}
 #keep-preview img{display:block;width:100%;height:100%;pointer-events:none}
 #notice{font-size:13px}
 dialog{max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;user-select:text;-webkit-user-select:text}
-@media(max-height:600px){.item-bar button{min-height:36px;font-size:11px;padding:3px 8px}}
+@media(max-height:700px){.item-bar button{min-height:40px;padding:3px 8px}}
+@media(max-height:600px){.item-bar button{min-height:36px;font-size:11px}}
