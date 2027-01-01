@@ -41,6 +41,23 @@ describe('Block Baam engine',()=>{
   });
   it('does not trigger expired boxes',()=>{const e=testEngine();almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:1000,durationMs:20000,type:'bomb'};const r=e.place(0,7,4)!;expect(r.chests).toBe(0);expect(r.effects.map(x=>x.type)).toEqual(['line']);});
   it('triggers bomb and boxes caught in its blast',()=>{const e=testEngine(()=>.2);almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};e.board[3][3]={color:0,chest:{id:2,expiresAt:2000,durationMs:20000,type:'bomb'}};e.board[2][3]={color:1};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toEqual(['line','bomb','bomb']);expect(e.board[2][3]).toBeNull();});
+  it('bomb reaches the full 5×5 area but leaves cells three spaces away',()=>{
+    const e=testEngine(()=>.99);almostRow(e,4);e.board[4][3]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};
+    e.board[2][1]={color:1};e.board[6][5]={color:1};e.board[2][5]={color:1};
+    e.board[1][3]={color:2};e.board[2][0]={color:2};e.board[7][3]={color:2};e.board[6][6]={color:2};
+    const move=e.place(0,7,4)!;const bomb=move.effects.find(f=>f.type==='bomb')!;
+    expect(bomb.cells).toEqual(expect.arrayContaining([{x:1,y:2},{x:5,y:6},{x:5,y:2}]));
+    expect(bomb.cells).toHaveLength(3);
+    expect(e.board[1][3]).not.toBeNull();expect(e.board[2][0]).not.toBeNull();
+    expect(e.board[7][3]).not.toBeNull();expect(e.board[6][6]).not.toBeNull();
+  });
+  it('clips the wider bomb at the board edge and chains an item two cells away',()=>{
+    const e=testEngine(()=>.99);almostRow(e,0);e.board[0][0]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'bomb'};
+    e.board[2][2]={color:1,chest:{id:2,expiresAt:2000,durationMs:20000,type:'keep'}};
+    e.board[3][0]={color:2};const move=e.place(0,7,0)!;
+    expect(move.effects.map(f=>f.type)).toEqual(['line','bomb','keep']);
+    expect(e.keepCredits).toBe(1);expect(e.board[3][0]).not.toBeNull();
+  });
   it('gravity preserves active boxes, compacts columns and clears new lines',()=>{const e=testEngine(()=>.6);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'gravity'};for(let x=0;x<8;x++)e.board[x%3][x]={color:2};e.board[0][0]!.chest={id:2,expiresAt:3000,durationMs:20000,type:'gravity'};const r=e.place(0,7,4)!;expect(r.chests).toBe(2);expect(r.effects.map(e=>e.type)).toContain('gravity');expect(e.board.flat().filter(Boolean)).toHaveLength(0);});
   it('lightning triggers and removes another line',()=>{const e=testEngine(()=>.9);almostRow(e,4);e.board[4][2]!.chest={id:1,expiresAt:2000,durationMs:20000,type:'lightning'};e.board[0][2]={color:0};expect(e.place(0,7,4)?.effects.map(e=>e.type)).toEqual(['line','lightning']);expect(e.board[0][2]).toBeNull();});
   it('determines the visible item type at spawn and never rerolls it at clearing',()=>{
