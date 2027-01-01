@@ -2,13 +2,13 @@ import Phaser from 'phaser';
 import { Engine, RULES, KEEP_SLOT, bounds, type Piece, type Point, type Move, type Board, type Cell, type Item, type Effect } from './engine';
 import { snapAnchor, touchDragAnchor, TOUCH_DRAG } from './drag';
 import { SoundEffects } from './sound';
-import { createGem, GEM_COLORS } from './gems';
+import { createTile, TILE_COLORS } from './tiles';
 import './style.css';
 
-const W=420,H=535,C=48,BX=18,BY=12,TRAY=423;
-const SLOT_W=132,SLOT_X=12,SLOT_GAP=4;
+const W=402,H=508,C=48,BX=9,BY=9,TRAY=410,TRAY_H=94;
+const SLOT_W=132,SLOT_X=3,SLOT_GAP=4;
 const GRID={x:BX,y:BY,cell:C,size:RULES.size};
-const palette=GEM_COLORS.map(c=>Number.parseInt(c.slice(1),16));
+const palette=TILE_COLORS.map(c=>Number.parseInt(c.slice(1),16));
 const engine=new Engine();
 const sound=new SoundEffects(()=>updateSoundButton());
 try{engine.best=Number(localStorage.getItem('block-baam.best'))||0;}catch{}
@@ -64,9 +64,9 @@ function announce(message:string){
 class Puzzle extends Phaser.Scene{
   private art!:Phaser.GameObjects.Graphics;
   private itemArt!:Phaser.GameObjects.Graphics;
-  private gems:Phaser.GameObjects.Image[]=[];
-  private gemCount=0;
-  private gemUrls:string[]=[];
+  private tiles:Phaser.GameObjects.Image[]=[];
+  private tileCount=0;
+  private tileUrls:string[]=[];
   private keepPreviewKey='';
   private keepDrag:{id:number;x:number;y:number;moved:boolean;touch:boolean}|null=null;
   private skipKeepClick=false;
@@ -83,8 +83,8 @@ class Puzzle extends Phaser.Scene{
   create(){
     this.art=this.add.graphics();
     this.itemArt=this.add.graphics().setDepth(2);
-    GEM_COLORS.forEach((_,i)=>{
-      const gem=createGem(i);this.textures.addCanvas('gem-'+i,gem);this.gemUrls.push(gem.toDataURL());
+    TILE_COLORS.forEach((_,i)=>{
+      const gem=createTile(i);this.textures.addCanvas('tile-'+i,gem);this.tileUrls.push(gem.toDataURL());
     });
     this.input.on('pointerdown',this.down,this);
     this.input.on('pointermove',this.move,this);
@@ -307,7 +307,7 @@ class Puzzle extends Phaser.Scene{
     this.displayBoard=board;this.paint();
     const moving:Phaser.GameObjects.Container[]=[];
     for(const f of falls){
-      const gem=this.add.image(0,0,'gem-'+f.cell.color).setOrigin(0).setDisplaySize(C-4,C-4);
+      const gem=this.add.image(0,0,'tile-'+f.cell.color).setOrigin(0).setDisplaySize(C-4,C-4);
       const overlay=this.add.graphics();this.drawItem(overlay,0,0,f.cell,Date.now());
       const g=this.track(this.add.container(BX+f.from.x*C+2,BY+f.from.y*C+2,[gem,overlay]).setDepth(3));moving.push(g);
       this.tweens.add({targets:g,y:BY+f.to.y*C+2,duration:180+Math.sqrt(f.to.y-f.from.y)*115,ease:'Quad.easeIn'});
@@ -320,9 +320,9 @@ class Puzzle extends Phaser.Scene{
     });
   }
   private tile(x:number,y:number,size:number,color:number,alpha=1,depth=1){
-    const index=this.gemCount++;
-    const gem=this.gems[index]??(this.gems[index]=this.add.image(0,0,'gem-'+color).setOrigin(0));
-    gem.setTexture('gem-'+color).setPosition(x,y).setDisplaySize(size,size).setAlpha(alpha).setDepth(depth).setVisible(true);
+    const index=this.tileCount++;
+    const gem=this.tiles[index]??(this.tiles[index]=this.add.image(0,0,'tile-'+color).setOrigin(0));
+    gem.setTexture('tile-'+color).setPosition(x,y).setDisplaySize(size,size).setAlpha(alpha).setDepth(depth).setVisible(true);
   }
   private icon(g:Phaser.GameObjects.Graphics,type:Item,x:number,y:number,alpha:number){
     g.fillStyle(0x111e30,.88);g.fillCircle(x,y,15);
@@ -365,13 +365,13 @@ class Puzzle extends Phaser.Scene{
     keepPreview.style.gridTemplateColumns='repeat('+w+','+size+'px)';
     keepPreview.style.gridTemplateRows='repeat('+h+','+size+'px)';
     for(const c of p.cells){
-      const img=document.createElement('img');img.src=this.gemUrls[p.color];img.alt='';
+      const img=document.createElement('img');img.src=this.tileUrls[p.color];img.alt='';
       img.draggable=false;img.style.gridColumn=String(c.x+1);img.style.gridRow=String(c.y+1);keepPreview.append(img);
     }
   }
   private paint(){
     engine.expire();
-    const g=this.art;g.clear();this.itemArt.clear();this.gemCount=0;
+    const g=this.art;g.clear();this.itemArt.clear();this.tileCount=0;
     g.fillStyle(0x0a1220);g.fillRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     g.lineStyle(1.5,0x425d79);g.strokeRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     const now=Date.now(),board=this.displayBoard??engine.board;
@@ -382,11 +382,11 @@ class Puzzle extends Phaser.Scene{
     }
     for(let i=0;i<3;i++){
       const p=engine.pieceAt(i),x=SLOT_X+i*SLOT_W,w=SLOT_W-SLOT_GAP;
-      g.fillStyle(i===this.selected?0x2d435d:0x172539);g.fillRoundedRect(x,TRAY,w,103,12);
-      g.lineStyle(i===this.selected?2:1,i===this.selected?0xffcf75:0x32465d);g.strokeRoundedRect(x,TRAY,w,103,12);
+      g.fillStyle(i===this.selected?0x2d435d:0x172539);g.fillRoundedRect(x,TRAY,w,TRAY_H,12);
+      g.lineStyle(i===this.selected?2:1,i===this.selected?0xffcf75:0x32465d);g.strokeRoundedRect(x,TRAY,w,TRAY_H,12);
       if(!p)continue;
-      const {w:pw,h}=bounds(p),size=Math.min(28,(w-12)/pw,86/h);
-      for(const c of p.cells)this.tile(x+(w-pw*size)/2+c.x*size+1,TRAY+(103-h*size)/2+c.y*size+1,size-2,p.color,this.drag?.slot===i&&this.drag.moved?.34:1);
+      const {w:pw,h}=bounds(p),size=Math.min(28,(w-12)/pw,(TRAY_H-12)/h);
+      for(const c of p.cells)this.tile(x+(w-pw*size)/2+c.x*size+1,TRAY+(TRAY_H-h*size)/2+c.y*size+1,size-2,p.color,this.drag?.slot===i&&this.drag.moved?.34:1);
     }
     this.updateKeep();
     rotateButton.textContent='↻ ROTATE '+engine.rotateCredits;
@@ -398,7 +398,7 @@ class Puzzle extends Phaser.Scene{
         for(const c of p.cells){const x=this.hover.x+c.x,y=this.hover.y+c.y;if(x>=0&&y>=0&&x<8&&y<8)this.tile(BX+x*C+2,BY+y*C+2,C-4,valid?p.color:6,valid?.78:.55,3);}
       }
     }
-    for(let i=this.gemCount;i<this.gems.length;i++)this.gems[i].setVisible(false);
+    for(let i=this.tileCount;i<this.tiles.length;i++)this.tiles[i].setVisible(false);
     if(this.chestTimer===undefined)this.scheduleChestTick();
     this.wake();
   }
