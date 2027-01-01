@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { Engine, RULES, bounds, type Piece, type Point, type Move } from './engine';
+import { snapAnchor, touchDragAnchor, TOUCH_DRAG } from './drag';
 import './style.css';
 
 const W=420,H=535,C=48,BX=18,BY=12,TRAY=423;
+const GRID={x:BX,y:BY,cell:C,size:RULES.size};
 const palette=[0x42b9eb,0xffa64e,0xab82f4,0x3acda8,0xf76c9e,0xe9cd57];
 const engine=new Engine();
 try{engine.best=Number(localStorage.getItem('block-baam.best'))||0;}catch{}
@@ -46,9 +48,9 @@ class Puzzle extends Phaser.Scene{
   private restart(){engine.reset();this.abort();this.selected=-1;hud();announce('PLACE. MATCH. BAAM!');this.paint();}
   private abort(){this.drag=null;this.hover=null;if(this.art)this.paint();}
   private slotAt(x:number,y:number){const i=Math.floor((x-12)/132);return y>=TRAY&&y<=H&&i>=0&&i<3?i:-1;}
-  private anchor(p:Piece,x:number,y:number,offset=0):Point{
-    const {w,h}=bounds(p);
-    return {x:Math.round((x-BX)/C-w/2),y:Math.round((y-BY-offset)/C-h/2)};
+  private dragAnchor(piece:Piece,drag:{startX:number;startY:number},p:Phaser.Input.Pointer):Point|null{
+    const current={x:p.x,y:p.y};
+    return this.touch?touchDragAnchor(piece,{x:drag.startX,y:drag.startY},current,GRID):snapAnchor(piece,current,GRID);
   }
   private down(p:Phaser.Input.Pointer){
     if(modal.open||engine.over||this.drag)return;
@@ -58,21 +60,21 @@ class Puzzle extends Phaser.Scene{
       this.drag={slot,id:p.id,startX:p.x,startY:p.y,moved:false}; this.paint();return;
     }
     if(this.selected>=0&&p.x>=BX&&p.x<BX+8*C&&p.y>=BY&&p.y<BY+8*C){
-      const piece=engine.hand[this.selected];if(piece){const a=this.anchor(piece,p.x,p.y);this.commit(this.selected,a);}
+      const piece=engine.hand[this.selected];if(piece){const a=snapAnchor(piece,{x:p.x,y:p.y},GRID);this.commit(this.selected,a);}
     }
   }
   private move(p:Phaser.Input.Pointer){
     if(!this.drag||p.id!==this.drag.id)return;
-    const d=this.drag;if(Math.hypot(p.x-d.startX,p.y-d.startY)>7)d.moved=true;
+    const d=this.drag;if(Math.hypot(p.x-d.startX,p.y-d.startY)>(this.touch?TOUCH_DRAG.threshold:7))d.moved=true;
     if(!d.moved)return;
     const piece=engine.hand[d.slot];if(!piece)return;
-    // Lift the preview above a finger, leaving the placement visible.
-    this.hover=this.anchor(piece,p.x,p.y,this.touch?52:0);this.paint();
+    // Apply the same touch projection for preview and release.
+    this.hover=this.dragAnchor(piece,d,p);this.paint();
   }
   private up(p:Phaser.Input.Pointer){
     if(!this.drag||p.id!==this.drag.id)return;
     const d=this.drag;const piece=engine.hand[d.slot];this.drag=null;
-    if(d.moved&&piece){const a=this.anchor(piece,p.x,p.y,this.touch?52:0);this.hover=null;this.commit(d.slot,a);}
+    if(d.moved&&piece){const a=this.dragAnchor(piece,d,p);this.hover=null;if(a)this.commit(d.slot,a);else this.paint();}
     else{this.hover=null;this.paint();}
   }
   private commit(slot:number,a:Point){
