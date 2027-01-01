@@ -26,4 +26,12 @@ The static build is written to `dist/`. Vite uses a relative base path, so the b
 - `src/style.css` — mobile portrait-first layout.
 - `src/engine.test.ts` — unit tests for core mechanics.
 
-Prototype tuning: 10% chance per successful move, max 2 active boxes, 10-second lifetime, 50/30/20 item weights. These are starting points, not validated balance. Item effects resolve atomically before visual highlights; gravity currently moves blocks immediately. No sound, monetization, online rankings, or final artwork yet. GitHub Pages deployment is not configured in this prototype.
+Prototype tuning: 10% chance per successful move, max 2 active boxes, 10-second lifetime, 50/30/20 item weights. These are starting points, not validated balance. Item effects resolve atomically before visual highlights; gravity currently moves blocks immediately. No sound, monetization, online rankings, or final artwork yet.
+
+## GitHub Pages demo deployment
+
+1. In repository Settings → Pages, select **GitHub Actions** as the publishing source. A private repository requires a GitHub plan that supports Pages.
+2. Merge the prototype pull request into `main`. Pushes to `main` automatically run tests and the production build, then publish only `dist/`. To retry or deploy after enabling Pages, choose **Deploy Block Baam to GitHub Pages → Run workflow** on the Actions tab (branch `main`).
+3. After the deployment succeeds, play at https://yi-jeonghun.github.io/game_block_baam/ if no custom domain is set.
+
+The demo is public even if the repository is private. For commercial production hosting, choose a service whose terms permit the intended business use.
