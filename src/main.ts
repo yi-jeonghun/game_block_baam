@@ -64,6 +64,9 @@ function announce(message:string){
 class Puzzle extends Phaser.Scene{
   private art!:Phaser.GameObjects.Graphics;
   private itemArt!:Phaser.GameObjects.Graphics;
+  private linePreviewArt!:Phaser.GameObjects.Graphics;
+  private linePreviewActive=false;
+  private reduceMotion=false;
   private tiles:Phaser.GameObjects.Image[]=[];
   private tileCount=0;
   private tileUrls:string[]=[];
@@ -83,6 +86,8 @@ class Puzzle extends Phaser.Scene{
   create(){
     this.art=this.add.graphics();
     this.itemArt=this.add.graphics().setDepth(2);
+    this.linePreviewArt=this.add.graphics().setDepth(3.5).setVisible(false);
+    this.reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     TILE_COLORS.forEach((_,i)=>{
       const gem=createTile(i);this.textures.addCanvas('tile-'+i,gem);this.tileUrls.push(gem.toDataURL());
     });
@@ -113,7 +118,7 @@ class Puzzle extends Phaser.Scene{
     if(typeof ResizeObserver!=='undefined')new ResizeObserver(()=>this.wake()).observe($('game'));
     this.game.canvas.addEventListener('webglcontextrestored',()=>this.wake());
     $('restart').onclick=()=>dialog('Start over?','Your best score will be kept.','Restart',()=>this.restart());
-    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
+    $('help').onclick=()=>dialog('How to play','Drag a block onto the grid, or tap a piece then tap the board. Fill an entire row or column to clear it. Completed lines glow while you drag a piece into place.\n\nItem symbols last 20 seconds at first, decreasing to 10 seconds as your score rises. Clear their line to trigger the displayed effect; items can chain!\n\nKEEP: select a tray piece, then tap KEEP above the board. Tap or drag the held piece to place it. BOMB clears a 5×5 area. ROTATE: select a piece, then tap ROTATE to turn it 90°. The charge is used when you place the rotated piece.','Got it',()=>{},false);
     keepButton.onclick=()=>{
       if(this.skipKeepClick){this.skipKeepClick=false;return;}
       if(this.busy||modal.open||engine.over||this.drag)return;
@@ -372,6 +377,7 @@ class Puzzle extends Phaser.Scene{
   private paint(){
     engine.expire();
     const g=this.art;g.clear();this.itemArt.clear();this.tileCount=0;
+    this.linePreviewArt.clear().setVisible(false);this.linePreviewActive=false;
     g.fillStyle(0x0a1220);g.fillRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     g.lineStyle(1.5,0x425d79);g.strokeRoundedRect(BX-7,BY-7,8*C+14,8*C+14,13);
     const now=Date.now(),board=this.displayBoard??engine.board;
@@ -396,6 +402,17 @@ class Puzzle extends Phaser.Scene{
       const p=engine.pieceAt(this.selected);if(p){
         const valid=engine.canPlace(p,this.hover.x,this.hover.y);
         for(const c of p.cells){const x=this.hover.x+c.x,y=this.hover.y+c.y;if(x>=0&&y>=0&&x<8&&y<8)this.tile(BX+x*C+2,BY+y*C+2,C-4,valid?p.color:6,valid?.78:.55,3);}
+        if(valid&&!this.busy){
+          const preview=engine.previewLines(p,this.hover.x,this.hover.y);
+          if(preview.count){
+            this.linePreviewActive=true;this.linePreviewArt.setVisible(true).setAlpha(this.reduceMotion?.8:1);
+            for(const c of preview.cells){
+              const x=BX+c.x*C+2,y=BY+c.y*C+2;
+              this.linePreviewArt.fillStyle(0xffedbf,.45).fillRoundedRect(x,y,C-4,C-4,6);
+              this.linePreviewArt.lineStyle(2,0xffdc7e,.95).strokeRoundedRect(x+1,y+1,C-6,C-6,6);
+            }
+          }
+        }
       }
     }
     for(let i=this.tileCount;i<this.tiles.length;i++)this.tiles[i].setVisible(false);
@@ -403,5 +420,12 @@ class Puzzle extends Phaser.Scene{
     this.wake();
   }
 
+  update(time:number){
+    // Animate just the overlay's alpha; never rebuild the board every frame.
+    // The existing render loop sleeps as soon as dragging/effects finish.
+    if(this.linePreviewActive&&!this.reduceMotion){
+      this.linePreviewArt.setAlpha(.40+.60*(.5+.5*Math.cos(time*2*Math.PI/700)));
+    }
+  }
 }
 new Phaser.Game({type:Phaser.AUTO,parent:'game',width:W,height:H,transparent:true,scene:Puzzle,scale:{mode:Phaser.Scale.FIT,autoCenter:Phaser.Scale.CENTER_BOTH},render:{antialias:true},fps:{limit:navigator.maxTouchPoints>0?30:60},input:{activePointers:2},audio:{noAudio:true}});
